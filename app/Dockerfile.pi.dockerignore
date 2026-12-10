@@ -1,0 +1,9 @@
+**/__pycache__
+**/*.pyc
+web/*
+!web/dist
+app/model/model.onnx
+scripts
+*.md
+*.tar
+.git
