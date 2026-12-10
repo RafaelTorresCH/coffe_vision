@@ -1,174 +1,332 @@
-import { Leaf } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { CircleCheck, ScanSearch, TriangleAlert } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Kbd } from '@/components/ui/kbd'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
 import { CLASSES, ms, pct, type Analysis } from '@/lib/api'
 
-/** Foto analizada (solo el recorte que vio el modelo) con las cajas encima, en SVG. */
-export function AnnotatedImage({ a, maxVh }: { a: Analysis; maxVh?: number }) {
-  const vb = a.crop ? `${a.crop.x} ${a.crop.y} ${a.crop.size} ${a.crop.size}` : `0 0 ${a.imageWidth} ${a.imageHeight}`
+/** Zonas agrupadas por clase, de la más segura a la menos. */
+function byClass(a: Analysis) {
+  const m = new Map<number, { n: number; max: number }>()
+  for (const d of a.detections) {
+    const cur = m.get(d.class_id) ?? { n: 0, max: 0 }
+    m.set(d.class_id, { n: cur.n + 1, max: Math.max(cur.max, d.confidence) })
+  }
+  return [...m.entries()].map(([cls, v]) => ({ cls, ...v })).sort((x, y) => y.max - x.max)
+}
+
+const label = (cls: number, fallback = '?') => CLASSES[cls]?.label ?? fallback
+const color = (cls: number) => CLASSES[cls]?.color ?? 'var(--foreground)'
+const zonas = (n: number) => (n === 1 ? '1 zona' : `${n} zonas`)
+
+export function verdictOf(a: Analysis) {
+  const top = byClass(a)[0]
+  return top ? { text: label(top.cls), color: color(top.cls) } : { text: 'Sin daño visible', color: 'var(--sano)' }
+}
+
+export function originOf(a: Analysis) {
+  const when = a.at.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
+  return a.source === 'camera' ? `Webcam de la Pi · ${when}` : `${a.fileName ?? 'Foto del celular'} · ${when}`
+}
+
+/** Ancho / alto de lo que se muestra (el recorte cuadrado o la foto entera). */
+export const aspectOf = (a: Analysis) => (a.crop ? 1 : a.imageWidth / a.imageHeight)
+
+type Rect = { x: number; y: number; w: number; h: number }
+
+const area = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+
+let measurer: CanvasRenderingContext2D | null | undefined
+/** Ancho real del texto con la fuente de la interfaz (estimar por número de letras se queda corto). */
+function textWidth(text: string, font: number) {
+  if (measurer === undefined) measurer = document.createElement('canvas').getContext('2d')
+  if (!measurer) return text.length * font * 0.64
+  measurer.font = `600 ${font}px "Geist Variable", system-ui, sans-serif`
+  return measurer.measureText(text).width
+}
+
+/**
+ * Coloca cada etiqueta donde menos estorbe: encima, debajo o dentro de su caja, alineada a
+ * la izquierda o a la derecha. Las de mayor confianza (vienen primero) eligen antes.
+ * Nunca se sale del cuadro visible.
+ */
+function placeLabels(boxes: Rect[], sizes: { w: number; h: number }[], frame: Rect, max: number): (Rect | null)[] {
+  const placed: Rect[] = []
+  return boxes.map((b, i) => {
+    if (placed.length >= max) return null
+    const { w, h } = sizes[i]
+    const clamp = (x: number, y: number): Rect => ({
+      x: Math.min(Math.max(x, frame.x), frame.x + frame.w - w),
+      y: Math.min(Math.max(y, frame.y), frame.y + frame.h - h),
+      w,
+      h,
+    })
+    const options = [
+      clamp(b.x, b.y - h), // encima, a la izquierda
+      clamp(b.x + b.w - w, b.y - h), // encima, a la derecha
+      clamp(b.x, b.y + b.h), // debajo, a la izquierda
+      clamp(b.x + b.w - w, b.y + b.h), // debajo, a la derecha
+      clamp(b.x, b.y), // dentro, arriba
+    ]
+    let best = options[0]
+    let bestCost = Infinity
+    let bestHitsLabel = true
+    for (const o of options) {
+      let cost = 0
+      let hitsLabel = false
+      for (const p of placed) {
+        const ov = area(o, p)
+        if (ov > 0) hitsLabel = true
+        cost += ov * 4
+      }
+      boxes.forEach((other, j) => j !== i && (cost += area(o, other)))
+      cost += area(o, b) * 0.5 // taparse a sí misma un poco
+      if (cost < bestCost) {
+        best = o
+        bestCost = cost
+        bestHitsLabel = hitsLabel
+      }
+    }
+    // Si no hay sitio sin pisar otra etiqueta, esta zona se queda solo con su recuadro.
+    if (bestHitsLabel) return null
+    placed.push(best)
+    return best
+  })
+}
+
+/** Por encima de esto ya no se ponen etiquetas: solo recuadros finos (la roya puede dar cientos). */
+const DENSE = 20
+const MAX_LABELS = 8
+
+/**
+ * Foto analizada (solo el recorte que vio el modelo) con las cajas encima, en SVG.
+ * Mide su alto por el viewBox: dale solo un ancho (w-full) y no se desborda.
+ */
+export function AnnotatedImage({
+  a,
+  compact = false,
+  marks = true,
+  className = '',
+}: {
+  a: Analysis
+  compact?: boolean
+  /** false: la foto limpia, sin recuadros ni etiquetas. */
+  marks?: boolean
+  className?: string
+}) {
+  const frame: Rect = a.crop
+    ? { x: a.crop.x, y: a.crop.y, w: a.crop.size, h: a.crop.size }
+    : { x: 0, y: 0, w: a.imageWidth, h: a.imageHeight }
+  const long = Math.max(frame.w, frame.h)
+  const dense = a.detections.length > DENSE
+  const stroke = Math.max(1, long / (compact ? 120 : dense ? 520 : 300))
+  const font = Math.max(12, long / 34)
   const ox = a.crop?.x ?? 0
   const oy = a.crop?.y ?? 0
-  const side = a.crop?.size ?? Math.max(a.imageWidth, a.imageHeight)
-  const stroke = Math.max(2, side / 260)
-  const font = Math.max(14, side / 34)
-  const ratio = a.crop ? 1 : a.imageWidth / a.imageHeight
-  // Con maxVh la foto no pasa de ese alto: el veredicto se ve sin hacer scroll en 1366×768.
-  const style = maxVh ? { aspectRatio: String(ratio), width: `min(100%, calc(${maxVh}vh * ${ratio}))` } : undefined
+
+  const boxes: Rect[] = a.detections.map(({ box: [x1, y1, x2, y2] }) => ({ x: x1 + ox, y: y1 + oy, w: x2 - x1, h: y2 - y1 }))
+  const texts = a.detections.map((d) => `${label(d.class_id, d.class_name)} ${pct(d.confidence)}`)
+  const pad = font * 0.45
+  const labels =
+    compact || dense || !marks
+      ? []
+      : placeLabels(
+          boxes,
+          texts.map((t) => ({ w: textWidth(t, font) + pad * 2, h: font * 1.45 })),
+          frame,
+          MAX_LABELS,
+        )
+  const animate = !compact && !dense
+
   return (
     <svg
-      viewBox={vb}
+      viewBox={`${frame.x} ${frame.y} ${frame.w} ${frame.h}`}
+      preserveAspectRatio={compact ? 'xMidYMid slice' : 'xMidYMid meet'}
       role="img"
-      aria-label={`Foto analizada con ${a.detections.length} hallazgos`}
-      className="mx-auto block h-auto w-full rounded-md bg-well"
-      style={style}
+      aria-label={`Foto analizada con ${zonas(a.detections.length)} marcadas`}
+      className={`block overflow-hidden rounded-lg bg-zinc-950 ${className}`}
     >
       <image href={a.imageUrl} x={0} y={0} width={a.imageWidth} height={a.imageHeight} />
-      {a.detections.map((d, i) => {
-        const [x1, y1, x2, y2] = d.box
-        const c = CLASSES[d.class_id]
-        const label = `${c?.label ?? d.class_name} ${pct(d.confidence)}`
-        const tw = label.length * font * 0.56 + font * 0.7
-        const ty = y1 + oy - font * 1.45 < oy ? y1 + oy : y1 + oy - font * 1.45
-        return (
-          <g key={i} className="pin-in" style={{ animationDelay: `${i * 70}ms` }}>
-            <rect
-              x={x1 + ox}
-              y={y1 + oy}
-              width={x2 - x1}
-              height={y2 - y1}
-              fill="none"
-              stroke="white"
-              strokeOpacity={0.85}
-              strokeWidth={stroke * 2.2}
-              rx={stroke * 2}
-            />
-            <rect
-              x={x1 + ox}
-              y={y1 + oy}
-              width={x2 - x1}
-              height={y2 - y1}
-              fill="none"
-              stroke={c?.color ?? '#fff'}
-              strokeWidth={stroke}
-              rx={stroke * 2}
-            />
-            <rect x={x1 + ox} y={ty} width={tw} height={font * 1.45} rx={font * 0.3} fill={c?.color ?? '#333'} />
-            <text
-              x={x1 + ox + font * 0.35}
-              y={ty + font * 1.05}
-              fontSize={font}
-              fontWeight={650}
-              fill="white"
-              style={{ fontFamily: 'var(--font-sans)' }}
-            >
-              {label}
-            </text>
-          </g>
-        )
-      })}
+      {/* Primero todas las cajas, después todas las etiquetas: ninguna caja tapa una etiqueta. */}
+      {marks &&
+        boxes.map((b, i) => {
+          const c = color(a.detections[i].class_id)
+          return (
+            <g key={i} className={animate ? 'pin-in' : undefined} style={animate ? { animationDelay: `${i * 60}ms` } : undefined}>
+              {/* Muchas zonas: sin contorno blanco, que con cientos de cajas tapa la hoja. */}
+              {!dense && (
+                <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="white" strokeOpacity={0.9} strokeWidth={stroke * 2.6} rx={stroke * 1.5} />
+              )}
+              <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={c} strokeWidth={stroke * 1.4} rx={stroke * 1.5} />
+            </g>
+          )
+        })}
+      {labels.map((l, i) =>
+        !l ? null : (
+        <g key={i} className="pin-in" style={{ animationDelay: `${i * 60 + 120}ms` }}>
+          <rect x={l.x} y={l.y} width={l.w} height={l.h} rx={font * 0.28} fill={color(a.detections[i].class_id)} stroke="white" strokeWidth={stroke * 0.8} />
+          <text
+            x={l.x + pad}
+            y={l.y + l.h / 2}
+            dominantBaseline="central"
+            fontSize={font}
+            fontWeight={600}
+            fill="white"
+            style={{ fontFamily: '"Geist Variable", system-ui, sans-serif' }}
+          >
+            {texts[i]}
+          </text>
+        </g>
+        ),
+      )}
     </svg>
   )
 }
 
-/** Resumen por clase: cuántas zonas y la confianza más alta. */
-export function Findings({ a }: { a: Analysis }) {
-  const byClass = new Map<number, { n: number; max: number }>()
-  for (const d of a.detections) {
-    const cur = byClass.get(d.class_id) ?? { n: 0, max: 0 }
-    byClass.set(d.class_id, { n: cur.n + 1, max: Math.max(cur.max, d.confidence) })
-  }
-  const rows = [...byClass.entries()].sort((x, y) => y[1].max - x[1].max)
-
-  if (rows.length === 0) {
-    return (
-      <div className="flex gap-3 rounded-md border-l-4 border-leaf bg-[#e3ecdc] p-4">
-        <Leaf className="mt-0.5 size-5 shrink-0 text-leaf" aria-hidden />
-        <div>
-          <p className="text-[17px] font-semibold">Sin daño visible</p>
-          <p className="mt-1 text-[14px] leading-relaxed text-muted-foreground">
-            El modelo no encontró roya, coco ni minador con confianza de {pct(a.conf)} o más. Prueba con otra cara de
-            la hoja o baja la confianza mínima.
-          </p>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <ul className="divide-y divide-border">
-      {rows.map(([cls, { n, max }]) => {
-        const c = CLASSES[cls]
-        return (
-          <li key={cls} className="flex items-center gap-4 py-3 first:pt-0 last:pb-0">
-            <span className="size-3.5 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden />
-            <div className="min-w-0 flex-1">
-              <p className="flex items-baseline justify-between gap-3">
-                <span className="text-[17px] font-semibold">{c.label}</span>
-                <span className="text-[15px] tabular-nums text-muted-foreground">
-                  {n === 1 ? '1 zona' : `${n} zonas`}
-                </span>
-              </p>
-              <div className="mt-2 flex items-center gap-3">
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full" style={{ width: `${(max * 100).toFixed(1)}%`, background: c.color }} />
-                </div>
-                <span className="w-14 text-right text-[14px] font-medium tabular-nums">{pct(max)}</span>
-              </div>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
-  )
+/** Explica por qué no todas las zonas llevan etiqueta. */
+export function MarksNote({ a, marks }: { a: Analysis; marks: boolean }) {
+  const n = a.detections.length
+  if (!marks) return <>Marcas ocultas: así se ve la hoja tal cual.</>
+  if (n > DENSE) return <>{n} zonas: se dibujan solo los recuadros. El detalle está en la lista de abajo.</>
+  if (n > 0) return <>Las etiquetas muestran la confianza de cada zona.</>
+  return null
 }
 
-export function Timing({ a }: { a: Analysis }) {
-  const t = a.timing_ms
-  const parts: [string, number | undefined][] = [
-    ['Foto', t.capture],
-    ['Decodificar', t.decode],
-    ['Preparar', t.preprocess],
-    ['Red neuronal', t.inference],
-    ['Filtrar cajas', t.postprocess],
-  ]
+/** Título del resultado: lo primero que se lee desde el fondo del salón. */
+export function VerdictTitle({ a }: { a: Analysis }) {
+  const v = verdictOf(a)
+  const clean = a.detections.length === 0
+  const Icon = clean ? CircleCheck : TriangleAlert
   return (
-    <div className="text-[13px] text-muted-foreground">
-      <p>
-        <span className="text-[15px] font-semibold text-foreground tabular-nums">{ms(t.total)}</span> en la Raspberry
-        Pi, de los cuales {ms(t.inference)} fueron de la red neuronal.
-      </p>
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 tabular-nums">
-        {parts
-          .filter(([, v]) => v !== undefined)
-          .map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt>{k}</dt>
-              <dd className="text-right">{ms(v!)}</dd>
-            </div>
-          ))}
-      </dl>
+    <div
+      className="pin-in flex items-center gap-3 rounded-xl px-4 py-3"
+      style={{ background: `color-mix(in oklch, ${v.color} 11%, transparent)`, color: v.color }}
+    >
+      <Icon className="size-[2rem] shrink-0" strokeWidth={2.5} aria-hidden />
+      <div className="min-w-0">
+        <p className="text-[2rem] leading-none font-bold tracking-tight">{v.text}</p>
+        <p className="mt-1 text-[0.9rem] font-medium opacity-80">
+          {clean
+            ? 'No se ve daño en la hoja'
+            : `${zonas(a.detections.length)} con daño marcada${a.detections.length === 1 ? '' : 's'} en la foto`}
+        </p>
+      </div>
     </div>
   )
 }
 
-export function EmptyResult() {
-  return (
-    <div className="border-t-2 border-foreground pt-4">
-      <h2 className="text-[20px] font-semibold">Todavía no hay análisis</h2>
-      <p className="mt-2 max-w-prose text-[15px] leading-relaxed text-muted-foreground">
-        Pon una hoja de café dentro del cuadro y presiona <strong className="text-foreground">Analizar hoja</strong>{' '}
-        (o la barra espaciadora). Aquí aparece la foto con las zonas dañadas marcadas.
+export function Findings({ a }: { a: Analysis }) {
+  const rows = byClass(a)
+  if (rows.length === 0)
+    return (
+      <p className="text-[1.1rem] leading-snug text-muted-foreground">
+        No se ve roya, coco ni minador por encima de {pct(a.conf)} de confianza. Prueba con la otra cara de la hoja o baja la
+        confianza mínima.
       </p>
-      <h3 className="mt-6 text-[14px] font-semibold">Lo que puede marcar</h3>
-      <ul className="mt-2 divide-y divide-border border-y border-border">
-        {Object.values(CLASSES).map((c) => (
-          <li key={c.label} className="flex gap-3 py-3 text-[14px] leading-snug">
-            <span className="mt-0.5 size-3.5 shrink-0 rounded-sm" style={{ background: c.color }} aria-hidden />
-            <span>
-              <strong className="font-semibold">{c.label}.</strong>{' '}
-              <span className="text-muted-foreground">{c.note}</span>
-            </span>
+    )
+  return (
+    <div className="space-y-4">
+      {rows.map(({ cls, n, max }) => (
+        <Progress
+          key={cls}
+          value={Math.round(max * 100)}
+          aria-label={`${label(cls)}: confianza ${pct(max)}`}
+          className="gap-2 [&_[data-slot=progress-indicator]]:bg-(--c) [&_[data-slot=progress-track]]:h-2.5"
+          style={{ '--c': color(cls) } as CSSProperties}
+        >
+          <span className="flex items-center gap-2.5 text-[1.15rem] font-semibold">
+            <span className="size-3 rounded-full bg-(--c)" aria-hidden />
+            {label(cls)}
+            <Badge variant="secondary" className="h-6 px-2.5 text-[0.85rem]">
+              {zonas(n)}
+            </Badge>
+          </span>
+          <span className="ml-auto text-[1.15rem] font-semibold tabular-nums">{pct(max)}</span>
+        </Progress>
+      ))}
+    </div>
+  )
+}
+
+export function TimingLine({ a }: { a: Analysis }) {
+  const t = a.timing_ms
+  return (
+    <p className="text-[0.95rem] text-muted-foreground">
+      Tardó <span className="font-semibold text-foreground tabular-nums">{ms(t.total)}</span> en la Raspberry Pi, de los
+      cuales {ms(t.inference)} fueron de la red neuronal.
+    </p>
+  )
+}
+
+export function EmptyResult({ ready, source, touch }: { ready: boolean; source: 'usb' | 'device'; touch: boolean }) {
+  const last = <>Aquí sale el resultado, con cada zona marcada en la foto.</>
+  const steps =
+    source === 'usb'
+      ? [
+          <>Pon la hoja dentro del cuadro, bien iluminada.</>,
+          touch ? (
+            <>
+              Toca <span className="font-semibold">Analizar hoja</span>.
+            </>
+          ) : (
+            <>
+              Presiona <Kbd className="h-6 px-1.5 text-[0.85rem]">Espacio</Kbd> o <span className="font-semibold">Analizar hoja</span>.
+            </>
+          ),
+          last,
+        ]
+      : [
+          <>Acerca la hoja a la cámara de este {touch ? 'celular' : 'equipo'} hasta que llene el cuadro.</>,
+          touch ? (
+            <>
+              Toca <span className="font-semibold">Analizar hoja</span>: la foto viaja a la Pi y se analiza allá.
+            </>
+          ) : (
+            <>
+              Presiona <Kbd className="h-6 px-1.5 text-[0.85rem]">Espacio</Kbd> o <span className="font-semibold">Analizar hoja</span>.
+            </>
+          ),
+          last,
+        ]
+  return (
+    <div className="flex h-full flex-col gap-6">
+      <div className="flex items-center gap-4">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+          <ScanSearch className="size-6" aria-hidden />
+        </span>
+        <div>
+          <p className="text-[1.6rem] leading-tight font-semibold tracking-tight">
+            {ready ? 'Listo para analizar' : 'Cargando el modelo…'}
+          </p>
+          <p className="text-[1rem] text-muted-foreground">
+            La Pi solo analiza el cuadrado central del video.
+          </p>
+        </div>
+      </div>
+      <ol className="space-y-3 text-[1.05rem]">
+        {steps.map((s, i) => (
+          <li key={i} className="flex items-start gap-3">
+            <Badge className="mt-0.5 size-7 shrink-0 rounded-full p-0 text-[0.9rem]">{i + 1}</Badge>
+            <span className="leading-snug">{s}</span>
           </li>
         ))}
-      </ul>
+      </ol>
+      <Separator />
+      <div>
+        <p className="text-[1rem] font-semibold">Qué detecta</p>
+        <ul className="mt-3 space-y-3">
+          {Object.entries(CLASSES).map(([id, c]) => (
+            <li key={id} className="flex gap-3">
+              <span className="mt-[0.45rem] size-3 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden />
+              <p className="text-[1rem] leading-snug">
+                <span className="font-semibold">{c.label}.</span> <span className="text-muted-foreground">{c.note}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }

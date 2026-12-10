@@ -61,6 +61,8 @@ export interface Status {
   }
   stream_port: number
   stream_path?: string
+  /** Puerto HTTPS de la Pi (cámara del dispositivo); null si no hay certificado. */
+  https_port?: number | null
   system: PiHealth
 }
 
@@ -109,9 +111,8 @@ export const analyzeUpload = (file: Blob, conf: number) =>
     headers: { 'Content-Type': file.type || 'application/octet-stream' },
   }).then((r) => json<AnalysisResult>(r))
 
-// Video por el mismo origen: la app reenvía el MJPEG de ustreamer. Ningún navegador ni
-// bloqueador lo trata como contenido de otro sitio. En `npm run dev`, Vite lo manda a :8080.
-export const STREAM_PATH = '/api/stream'
+// El video sale por el mismo origen (/api/stream): ningún bloqueador ni proxy lo corta.
+export const streamUrl = (s: Pick<Status, 'stream_path'>) => s.stream_path ?? '/api/stream'
 
 /** Nombres y descripciones para el público; colores en CSS (--roya, --coco, --minador). */
 export const CLASSES: Record<number, { label: string; color: string; note: string }> = {
@@ -132,5 +133,7 @@ export const CLASSES: Record<number, { label: string; color: string; note: strin
   },
 }
 
-export const pct = (v: number, digits = 0) => `${(v * 100).toFixed(digits)}\u00a0%`
+/** "87 %" con espacio no separable, para leer. No sirve como valor CSS: usa cssPct. */
+export const pct = (v: number, digits = 0) => `${(v * 100).toFixed(digits)} %`
+export const cssPct = (v: number) => `${Math.max(0, Math.min(1, v)) * 100}%`
 export const ms = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${Math.round(v)} ms`)
