@@ -1,0 +1,43 @@
+# CoffeeVision en Raspberry Pi 3B (1 GB): dos contenedores livianos.
+#   camara -> ustreamer: video MJPEG en :8080/stream y foto en :8080/snapshot
+#   app    -> API NCNN + web React en :8000
+# Red del host: sin NAT ni docker-proxy en medio del video.
+# Las imágenes se construyen en el PC (scripts/deploy.ps1) o en la Pi con app/Dockerfile.pi.
+# restart: unless-stopped + docker.service habilitado = arranca solo al enchufar la Pi.
+services:
+  camara:
+    build: ./camera
+    image: coffeevision-camara:latest
+    platform: linux/arm64
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      CAMERA_DEVICE: /dev/v4l/by-id/usb-Generic_Web_Camera_20250708V1.000-video-index0
+      CAMERA_RESOLUTION: 1920x1080
+      CAMERA_FPS: "15"
+      CAMERA_PORT: "8080"
+    # /dev montado + regla de cgroup para video4linux (major 81): si desconectan y
+    # reconectan la cámara, el contenedor ve el dispositivo nuevo sin reiniciarse.
+    volumes:
+      - /dev:/dev
+    device_cgroup_rules:
+      - "c 81:* rmw"
+
+  app:
+    build:
+      context: .
+      # En la Pi (sin Node): APP_DOCKERFILE=app/Dockerfile.pi docker compose build
+      dockerfile: ${APP_DOCKERFILE:-app/Dockerfile}
+    image: coffeevision-app:latest
+    platform: linux/arm64
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      CAMERA_URL: http://127.0.0.1:8080
+      STREAM_PORT: "8080"
+      INFER_THREADS: "2"   # 2 hilos: casi igual de rápido y menos pico de consumo que 4
+      CONF: "0.25"
+      IOU: "0.7"
+    depends_on:
+      camara:
+        condition: service_started
