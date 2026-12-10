@@ -1,0 +1,108 @@
+/* Carrusel de gráficas (Splide) y visor a pantalla completa (PhotoSwipe).
+   Solo usa variables del tema (--border, --primary, --foreground, --ring, --radius).
+   Sin sombras, sin blur: bloques separados por bordes de 1px. */
+
+/* --- Carrusel principal --- */
+.plot-main { position: relative; }
+.plot-main .splide__track { border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+.plot-main__frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: clamp(15rem, 56vh, 40rem);
+  padding: 0.75rem 3.75rem;
+  background: #fff;
+  cursor: zoom-in;
+}
+.plot-main__frame img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; }
+.plot-main__frame:focus-visible { outline: 3px solid var(--ring); outline-offset: -3px; }
+
+.plot-main .splide__arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--foreground);
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.plot-main .splide__arrow svg { width: 1.35rem; height: 1.35rem; }
+.plot-main .splide__arrow--prev { left: 0.6rem; }
+.plot-main .splide__arrow--next { right: 0.6rem; }
+.plot-main .splide__arrow:hover:not(:disabled) { color: var(--primary); border-color: var(--primary); }
+.plot-main .splide__arrow:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+/* --- Miniaturas --- */
+.plot-thumbs .splide__slide {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 0.15s, border-color 0.15s;
+}
+.plot-thumbs .splide__slide img { width: 100%; height: 100%; object-fit: contain; }
+.plot-thumbs .splide__slide:hover { opacity: 0.85; }
+.plot-thumbs .splide__slide.is-active { opacity: 1; border: 2px solid var(--primary); }
+.plot-thumbs .splide__slide:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+/* En el celular se desliza con el dedo y se elige en las miniaturas: sin flechas encima de la gráfica */
+@media (max-width: 640px) {
+  .plot-main__frame { height: clamp(11rem, 60vw, 22rem); padding: 0.35rem; }
+  .plot-main .splide__arrows { display: none; }
+}
+
+/* --- Visor a pantalla completa, a lo WhatsApp: fondo oscuro, barra arriba, pie con el texto --- */
+.pswp {
+  --pswp-bg: #0b141a;
+  --pswp-placeholder-bg: #111b21;
+  --pswp-icon-color: #e9edef;
+  --pswp-icon-color-secondary: #0b141a;
+  --pswp-icon-stroke-color: #0b141a;
+  --pswp-error-text-color: #e9edef;
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+.pswp__top-bar { height: 3.5rem; padding: 0 0.35rem; align-items: center; background: rgb(11 20 26 / 0.9); }
+.pswp__counter { height: auto; margin: 0 0 0 0.75rem; font-size: 1rem; font-weight: 600; line-height: 1; opacity: 0.95; }
+.pswp__img { background: #fff; }
+
+/* Cerrar siempre visible: botón de 44 px arriba a la derecha (además de Esc y del gesto) */
+.pswp__button--close {
+  width: 44px;
+  height: 44px;
+  margin: 0 0.35rem 0 0.25rem;
+  border-radius: var(--radius, 0.4rem);
+  background: rgb(233 237 239 / 0.14);
+  opacity: 1;
+}
+.pswp__button--close:hover { background: rgb(233 237 239 / 0.26); }
+.pswp__button--close .pswp__icn { top: 6px; left: 6px; }
+.pswp__button--zoom { height: 44px; }
+.pswp__button:focus-visible { outline: 3px solid var(--ring, #2f5d3a); outline-offset: 2px; }
+
+.pswp__caption {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 0.85rem 1.25rem calc(1rem + env(safe-area-inset-bottom));
+  border-top: 1px solid rgb(233 237 239 / 0.12);
+  background: rgb(11 20 26 / 0.92);
+  color: #e9edef;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+.pswp-caption__title { font-size: 1.05rem; font-weight: 600; }
+.pswp-caption__note { max-width: 60ch; margin: 0.2rem auto 0; font-size: 0.9rem; line-height: 1.35; color: #aebac1; }
+/* Un toque oculta y muestra la interfaz, como en WhatsApp */
+.pswp--ui-visible .pswp__caption { opacity: 1; }
+.pswp:not(.pswp--ui-visible) .pswp__caption { opacity: 0; }
