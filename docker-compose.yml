@@ -40,6 +40,8 @@ services:
       CONF: "0.25"
       IOU: "0.7"
       HTTPS_PORT: "8443"
+      SHORT_PORT: "80"              # http://coffeevision.lan en la red de la demo
+      LOCAL_NAME: coffeevision.lan
     # Certificado HTTPS propio, creado la primera vez: se conserva entre despliegues para que
     # el celular no tenga que volver a aceptarlo.
     volumes:

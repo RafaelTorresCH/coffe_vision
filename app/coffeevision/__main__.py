@@ -19,6 +19,7 @@ import uvicorn
 from .server import HTTPS_PORT, TLS_CERT, app
 
 HTTP_PORT = int(os.environ.get("PORT", "8000"))
+SHORT_PORT = int(os.environ.get("SHORT_PORT", "0"))  # 80: para abrir la app sin escribir el puerto
 TLS_KEY = Path(os.environ.get("TLS_KEY", "/srv/certs/key.pem"))
 
 # Cola de envío corta por conexión. Sin este tope Linux la deja crecer a varios MB y, con
@@ -39,18 +40,24 @@ def _server(**options) -> uvicorn.Server:
 
 
 async def main() -> None:
-    pairs = [(_server(lifespan="on"), _listen(HTTP_PORT))]
+    plain = [_listen(HTTP_PORT)]
+    if SHORT_PORT:
+        try:
+            plain.append(_listen(SHORT_PORT))
+        except OSError as exc:
+            print(f"Puerto {SHORT_PORT} no disponible: {exc}", flush=True)
+    pairs = [(_server(lifespan="on"), plain)]
     if TLS_CERT.is_file() and TLS_KEY.is_file():
         try:
             secure = _server(lifespan="off", ssl_certfile=str(TLS_CERT), ssl_keyfile=str(TLS_KEY))
             secure.config.load()  # valida el certificado antes de arrancar
-            pairs.append((secure, _listen(HTTPS_PORT)))
+            pairs.append((secure, [_listen(HTTPS_PORT)]))
         except OSError as exc:  # incluye ssl.SSLError: sin HTTPS la app sigue sirviendo por HTTP
             print(f"HTTPS desactivado: {exc}", flush=True)
 
-    async def serve(server: uvicorn.Server, sock: socket.socket) -> None:
+    async def serve(server: uvicorn.Server, socks: list[socket.socket]) -> None:
         try:
-            await server.serve(sockets=[sock])
+            await server.serve(sockets=socks)
         finally:  # si uno se detiene, se detienen los dos
             for other, _ in pairs:
                 other.should_exit = True

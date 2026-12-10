@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -25,6 +26,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .detector import Busy, Detector, decode_jpeg
+from .portal import LocalPortal
 from .stream import StreamHub
 from .system import health
 
@@ -304,4 +306,4 @@ if (WEB_DIR / "assets").is_dir():
     routes.append(Mount("/assets", StaticFiles(directory=WEB_DIR / "assets"), name="assets"))
 routes.append(Route("/{path:path}", spa_fallback))
 
-app = Starlette(routes=routes, lifespan=lifespan)
+app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(LocalPortal)])
