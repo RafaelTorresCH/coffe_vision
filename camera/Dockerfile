@@ -12,6 +12,7 @@ EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=4s --start-period=10s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${CAMERA_PORT}/state" | grep -Eq '"online": ?true' || exit 1
 # --encoder=HW: usa los JPEG que entrega la cámara tal cual (casi 0 % de CPU).
+# --host=127.0.0.1: solo la app lee la cámara; ella reparte el video sin llenar el Wi-Fi.
 # --persistent / --device-timeout: si se desconecta la cámara, reintenta sin morir.
 CMD exec ustreamer \
       --device="${CAMERA_DEVICE}" \
@@ -19,6 +20,6 @@ CMD exec ustreamer \
       --encoder=HW \
       --resolution="${CAMERA_RESOLUTION}" \
       --desired-fps="${CAMERA_FPS}" \
-      --host=0.0.0.0 --port="${CAMERA_PORT}" \
+      --host=127.0.0.1 --port="${CAMERA_PORT}" \
       --persistent --device-timeout=2 --device-error-delay=1 \
       --buffers=3 --workers=1
