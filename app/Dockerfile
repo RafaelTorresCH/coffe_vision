@@ -23,4 +23,4 @@ ENV MODEL_DIR=/srv/app/model WEB_DIR=/srv/web/dist INFER_THREADS=2
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=3 \
   CMD python -c "import json,urllib.request as u; s=json.load(u.urlopen('http://127.0.0.1:8000/api/status', timeout=4)); raise SystemExit(0 if s['model_ready'] else 1)"
-CMD ["python", "-m", "uvicorn", "coffeevision.server:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
+CMD ["python", "-m", "coffeevision"]
