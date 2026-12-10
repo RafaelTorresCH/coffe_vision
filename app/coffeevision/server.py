@@ -24,13 +24,14 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .detector import Busy, Detector, decode_jpeg
-from .stream import mjpeg_proxy
+from .stream import StreamHub
 from .system import health
 
 MODEL_DIR = Path(os.environ.get("MODEL_DIR", Path(__file__).resolve().parents[1] / "model"))
 WEB_DIR = Path(os.environ.get("WEB_DIR", Path(__file__).resolve().parents[2] / "web" / "dist"))
 CAMERA_URL = os.environ.get("CAMERA_URL", "http://127.0.0.1:8080").rstrip("/")
 STREAM_PORT = int(os.environ.get("STREAM_PORT", "8080"))
+STREAM_FPS = float(os.environ.get("STREAM_FPS", "6"))
 THREADS = int(os.environ.get("INFER_THREADS", "2"))
 DEFAULT_CONF = float(os.environ.get("CONF", "0.25"))
 DEFAULT_IOU = float(os.environ.get("IOU", "0.7"))
@@ -48,6 +49,7 @@ PLOTS = (
 )
 
 state: dict = {"detector": None, "started": time.time(), "analyses": 0}
+hub = StreamHub(CAMERA_URL, STREAM_FPS)
 
 
 @asynccontextmanager
@@ -176,14 +178,15 @@ async def status(request: Request) -> Response:
             "camera": await run_in_threadpool(_camera_state),
             "stream_port": STREAM_PORT,
             "stream_path": "/api/stream",
+            "stream_viewers": hub.viewers,
             "system": health(),
         }
     )
 
 
 async def stream(request: Request) -> Response:
-    """Video en vivo por el mismo origen: el navegador no tiene que pedir otro puerto."""
-    return await mjpeg_proxy(CAMERA_URL)
+    """Video en vivo por el mismo origen; `c` identifica la pestaña para no duplicar su video."""
+    return await hub.response(request.query_params.get("c"))
 
 
 def _training_rows() -> list[dict]:
