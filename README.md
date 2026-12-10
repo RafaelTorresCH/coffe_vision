@@ -4,7 +4,7 @@ CoffeeVision detecta daño visible en hojas de café en una Raspberry Pi 3B: **r
 
 Arquitectura: dos contenedores.
 
-- `camara`: ustreamer reenvía el MJPEG de la webcam tal cual, sin recomprimir. Expone `:8080/stream` (video) y `:8080/snapshot` (foto). El navegador ve el video en `:8000/api/stream`: la app lo reenvía byte a byte por el mismo origen, así ningún bloqueador lo corta por venir de otro puerto.
+- `camara`: ustreamer reenvía el MJPEG de la webcam tal cual, sin recomprimir. Solo lo lee la app, en `127.0.0.1:8080`. El navegador ve el video en `:8000/api/stream`: la app reenvía el último cuadro sin recomprimirlo y reparte `STREAM_FPS` (6 por defecto) entre todas las pantallas, para no llenar el Wi-Fi.
 - `app`: Starlette con NCNN, sin PyTorch, que además sirve la web React/Vite/shadcn ya compilada en `:8000`.
 
 ## Lo que el plan original tenía mal
@@ -80,7 +80,7 @@ Los dos contenedores usan la red del host (`network_mode: host`) y `restart: unl
 
 ### Desarrollo del frontend en el PC
 
-Con Node 24 en el PC, desde `web/`: `npm ci` y luego `$env:VITE_PI_HOST="192.168.1.57"; npm run dev`. Vite reenvía `/api` a la Pi y `/api/stream` directo a ustreamer en `:8080`. Recarga en caliente sin tocar la Pi; cuando quede bien, `.\scripts\deploy.ps1`.
+Con Node 24 en el PC, desde `web/`: `npm ci` y luego `$env:VITE_PI_HOST="192.168.1.57"; npm run dev`. Vite reenvía `/api` (incluido el video) a la Pi. Recarga en caliente sin tocar la Pi; cuando quede bien, `.\scripts\deploy.ps1`.
 
 ## Lista de chequeo para la presentación (11 de diciembre)
 
