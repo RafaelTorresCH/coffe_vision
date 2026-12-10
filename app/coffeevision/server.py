@@ -23,8 +23,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
 
+from .assets import WebAssets
 from .detector import Busy, Detector, decode_jpeg
 from .portal import LocalPortal
 from .stream import StreamHub
@@ -303,7 +303,7 @@ routes = [
     Route("/api/analyze/upload", analyze_upload, methods=["POST"]),
 ]
 if (WEB_DIR / "assets").is_dir():
-    routes.append(Mount("/assets", StaticFiles(directory=WEB_DIR / "assets"), name="assets"))
+    routes.append(Mount("/assets", WebAssets(WEB_DIR / "assets"), name="assets"))
 routes.append(Route("/{path:path}", spa_fallback))
 
 app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(LocalPortal)])
