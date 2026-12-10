@@ -1,6 +1,6 @@
 # CoffeeVision en Raspberry Pi 3B (1 GB): dos contenedores livianos.
 #   camara -> ustreamer: video y foto en 127.0.0.1:8080, solo para la app
-#   app    -> API NCNN + web React en :8000
+#   app    -> API NCNN + web React en :8000 (HTTP) y :8443 (HTTPS, para la cámara del celular)
 # Red del host: sin NAT ni docker-proxy en medio del video.
 # Las imágenes se construyen en el PC (scripts/deploy.ps1) o en la Pi con app/Dockerfile.pi.
 # restart: unless-stopped + docker.service habilitado = arranca solo al enchufar la Pi.
@@ -39,6 +39,14 @@ services:
       INFER_THREADS: "2"   # 2 hilos: casi igual de rápido y menos pico de consumo que 4
       CONF: "0.25"
       IOU: "0.7"
+      HTTPS_PORT: "8443"
+    # Certificado HTTPS propio, creado la primera vez: se conserva entre despliegues para que
+    # el celular no tenga que volver a aceptarlo.
+    volumes:
+      - certs:/srv/certs
     depends_on:
       camara:
         condition: service_started
+
+volumes:
+  certs:

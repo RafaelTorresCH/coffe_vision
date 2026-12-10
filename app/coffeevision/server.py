@@ -35,6 +35,10 @@ STREAM_FPS = float(os.environ.get("STREAM_FPS", "6"))
 THREADS = int(os.environ.get("INFER_THREADS", "2"))
 DEFAULT_CONF = float(os.environ.get("CONF", "0.25"))
 DEFAULT_IOU = float(os.environ.get("IOU", "0.7"))
+HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "8443"))
+# HTTPS solo existe si hay certificado (lo crea entrypoint.sh). La web lo usa para ofrecer
+# la versión segura, la única donde el navegador presta la cámara del dispositivo.
+TLS_CERT = Path(os.environ.get("TLS_CERT", "/srv/certs/cert.pem"))
 MAX_UPLOAD = 15 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 TRAINING_DIR = MODEL_DIR / "training"
@@ -179,6 +183,7 @@ async def status(request: Request) -> Response:
             "stream_port": STREAM_PORT,
             "stream_path": "/api/stream",
             "stream_viewers": hub.viewers,
+            "https_port": HTTPS_PORT if TLS_CERT.is_file() else None,
             "system": health(),
         }
     )

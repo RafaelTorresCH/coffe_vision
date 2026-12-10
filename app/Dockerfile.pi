@@ -7,12 +7,16 @@ WORKDIR /srv
 COPY app/requirements.txt app/requirements.txt
 RUN pip install --only-binary=:all: -r app/requirements.txt
 COPY app/coffeevision app/coffeevision
+COPY app/entrypoint.sh /usr/local/bin/coffeevision-entrypoint
+RUN sed -i 's/\r$//' /usr/local/bin/coffeevision-entrypoint && chmod +x /usr/local/bin/coffeevision-entrypoint
 COPY app/model/model.json app/model/model.ncnn.param app/model/model.ncnn.bin app/model/
 COPY app/model/training app/model/training
 COPY web/dist web/dist
 WORKDIR /srv/app
-ENV MODEL_DIR=/srv/app/model WEB_DIR=/srv/web/dist INFER_THREADS=2
-EXPOSE 8000
+ENV MODEL_DIR=/srv/app/model WEB_DIR=/srv/web/dist INFER_THREADS=2 \
+    HTTPS_PORT=8443 TLS_CERT=/srv/certs/cert.pem TLS_KEY=/srv/certs/key.pem
+EXPOSE 8000 8443
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=3 \
   CMD python -c "import json,urllib.request as u; s=json.load(u.urlopen('http://127.0.0.1:8000/api/status', timeout=4)); raise SystemExit(0 if s['model_ready'] else 1)"
-CMD ["python", "-m", "coffeevision"]
+# HTTP en :8000 y HTTPS en :8443 (cámara del celular), un solo proceso y un solo modelo.
+CMD ["coffeevision-entrypoint"]
