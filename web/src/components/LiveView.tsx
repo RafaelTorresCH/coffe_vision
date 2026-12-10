@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { CameraOff, LoaderCircle } from 'lucide-react'
+import { HintPill, MediaFrame } from '@/components/MediaFrame'
 
 // Identifica esta pestaña: la Pi le mantiene un solo video aunque tenga que reconectar.
 const TAB = Math.random().toString(36).slice(2)
@@ -13,20 +13,18 @@ interface Props {
   src: string | null
   online: boolean
   analyzing: boolean
-  expanded: boolean
-  /** Botón de la esquina (pantalla completa). */
-  action?: ReactNode
 }
 
 /**
  * Video en vivo de la webcam de la Pi (MJPEG por /api/stream). El cuadro marca exactamente
- * lo que se analiza: el recorte cuadrado central de la foto (alto × alto, centrado). En
- * celular vertical se ve solo ese cuadrado. Al analizar se congela y pasa un barrido.
+ * lo que se analiza: el recorte cuadrado central de la foto (alto × alto, centrado).
+ * Al analizar se congela y pasa un barrido. Llena a su contenedor.
  */
-export function LiveView({ src, online, analyzing, expanded, action }: Props) {
+export function LiveView({ src, online, analyzing }: Props) {
   const imgRef = useRef<HTMLImageElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [loaded, setLoaded] = useState(false)
+  const [dims, setDims] = useState({ w: 1920, h: 1080 })
   const [frozen, setFrozen] = useState(false)
   const [retry, setRetry] = useState(0)
   const [visible, setVisible] = useState(!document.hidden)
@@ -39,7 +37,11 @@ export function LiveView({ src, online, analyzing, expanded, action }: Props) {
       setLoaded(false)
       return
     }
-    const t = setInterval(() => setLoaded((imgRef.current?.naturalWidth ?? 0) > 0), 400)
+    const t = setInterval(() => {
+      const { naturalWidth: w = 0, naturalHeight: h = 0 } = imgRef.current ?? {}
+      setLoaded(w > 0)
+      if (w > 0) setDims((d) => (d.w === w && d.h === h ? d : { w, h }))
+    }, 400)
     return () => clearInterval(t)
   }, [streaming, retry])
 
@@ -126,43 +128,31 @@ export function LiveView({ src, online, analyzing, expanded, action }: Props) {
     }
   }, [analyzing, loaded])
 
-  // En celular vertical object-cover deja ver justo el cuadrado central, que es lo analizado.
-  const fit = 'absolute inset-0 size-full object-cover sm:object-contain'
-
   return (
-    <div
-      className={`relative aspect-square overflow-hidden bg-zinc-950 sm:aspect-video ${
-        expanded
-          ? 'w-[min(100vw,100dvh)] sm:w-[min(100vw,calc(100dvh*16/9))]'
-          : 'w-full rounded-xl lg:max-w-[calc((100dvh-17rem)*16/9)]'
-      }`}
-    >
-      {streaming && (
-        <img
-          ref={imgRef}
-          alt="Video en vivo de la cámara"
-          className={`${fit} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
-          onError={() => setLoaded(false)}
-        />
-      )}
-      <canvas
-        ref={canvasRef}
-        aria-hidden
-        className={`${fit} transition-opacity duration-150 ${frozen ? 'opacity-100' : 'opacity-0'}`}
+    <div className="absolute inset-0">
+      <MediaFrame
+        w={dims.w}
+        h={dims.h}
+        analyzing={analyzing}
+        guide={showVideo}
+        media={
+          <>
+            {streaming && (
+              <img
+                ref={imgRef}
+                alt="Video en vivo de la cámara"
+                className={`absolute inset-0 size-full transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+                onError={() => setLoaded(false)}
+              />
+            )}
+            <canvas
+              ref={canvasRef}
+              aria-hidden
+              className={`absolute inset-0 size-full transition-opacity duration-150 ${frozen ? 'opacity-100' : 'opacity-0'}`}
+            />
+          </>
+        }
       />
-
-      {/* Fuera del cuadro: atenuado. Dentro: exactamente lo que verá el modelo. */}
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div className="relative size-full sm:aspect-square sm:h-full sm:w-auto">
-          <div className="absolute inset-0 shadow-[0_0_0_100vmax_rgb(9_9_11/0.6)]" />
-          <Corners active={analyzing} />
-          {analyzing && (
-            <div className="absolute inset-0 overflow-hidden">
-              <div className="scanline absolute inset-x-0 top-0 h-full bg-gradient-to-b from-transparent via-[#a9d3b3]/30 to-transparent" />
-            </div>
-          )}
-        </div>
-      </div>
 
       {!showVideo && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-10 text-center text-zinc-100">
@@ -172,30 +162,12 @@ export function LiveView({ src, online, analyzing, expanded, action }: Props) {
           </p>
         </div>
       )}
-      {showVideo && !loaded && (
+      {showVideo && !loaded && !frozen && (
         <div className="absolute inset-0 flex items-center justify-center gap-3 text-[1.05rem] text-zinc-300">
           <LoaderCircle className="size-6 animate-spin" aria-hidden /> Conectando con la cámara…
         </div>
       )}
-
-      {!expanded && (
-        <p className="pointer-events-none absolute bottom-[4%] left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3.5 py-1 text-[0.95rem] font-medium whitespace-nowrap text-white backdrop-blur-sm">
-          {analyzing ? 'Analizando la hoja…' : 'Pon la hoja dentro del cuadro'}
-        </p>
-      )}
-      {(showVideo || expanded) && action}
+      {showVideo && loaded && <HintPill analyzing={analyzing} />}
     </div>
-  )
-}
-
-export function Corners({ active }: { active: boolean }) {
-  const arm = `absolute size-[11%] border-[0.25rem] drop-shadow-[0_0_2px_rgb(0_0_0/0.9)] transition-colors duration-200 ${active ? 'border-[#a9d3b3]' : 'border-white'}`
-  return (
-    <>
-      <span className={`${arm} top-[3%] left-[3%] rounded-tl-lg border-r-0 border-b-0`} />
-      <span className={`${arm} top-[3%] right-[3%] rounded-tr-lg border-b-0 border-l-0`} />
-      <span className={`${arm} bottom-[3%] left-[3%] rounded-bl-lg border-t-0 border-r-0`} />
-      <span className={`${arm} right-[3%] bottom-[3%] rounded-br-lg border-t-0 border-l-0`} />
-    </>
   )
 }

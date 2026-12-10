@@ -113,6 +113,28 @@
   }
 }
 
+:root {
+    /* Alto de la barra de pestañas del celular (fija abajo) */
+    --nav: calc(3.9rem + env(safe-area-inset-bottom));
+}
+html { overscroll-behavior-y: none; } /* arrastrar hacia abajo no recarga la página */
+
+/* Escenario de la cámara (celular y pantalla completa). Vertical: controles abajo y el
+   resultado sube desde abajo. Horizontal bajito (celular acostado): controles a la derecha. */
+.stage { flex-direction: column; }
+.stage-controls { padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom)); }
+.stage-sheet { inset: auto 0 0 0; max-height: 94%; border-radius: 1.5rem 1.5rem 0 0; animation: sheet-up .32s cubic-bezier(.2,.8,.2,1); }
+@media (max-height: 520px) and (orientation: landscape) {
+  .stage-dark { flex-direction: row; }
+  .stage-dark .stage-controls { flex-direction: column; padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) 0.5rem 0.5rem; }
+}
+@media (min-width: 1024px), (max-height: 520px) and (orientation: landscape) {
+  .stage-sheet { inset: 0 0 0 auto; width: min(34rem, 62%); max-height: none; border-radius: 1.5rem 0 0 1.5rem; animation-name: sheet-in; }
+}
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-in { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .stage-sheet { animation: none; } }
+
 /* Slider de shadcn un poco más grueso: se maneja frente al público */
 .slider-lg [data-slot="slider-track"] { height: 0.375rem; }
 .slider-lg [data-slot="slider-thumb"] { width: 1.125rem; height: 1.125rem; border-width: 2px; }

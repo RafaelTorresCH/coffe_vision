@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { BrainCircuit, Camera, Cpu, Eye, EyeOff, ImageUp, Leaf, LoaderCircle, ScanLine, Smartphone, Webcam } from 'lucide-react'
+import { BrainCircuit, Camera, Cpu, ImageUp, LoaderCircle, ScanLine, Smartphone, Webcam } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -9,10 +9,12 @@ import { Kbd } from '@/components/ui/kbd'
 import { Slider } from '@/components/ui/slider'
 import { Toaster } from '@/components/ui/sonner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CameraStage, ExpandButton } from '@/components/CameraStage'
+import { CameraStage } from '@/components/CameraStage'
 import { LiveView } from '@/components/LiveView'
 import { DeviceCamera, type DeviceCameraHandle } from '@/components/DeviceCamera'
-import { AnnotatedImage, aspectOf, EmptyResult, Findings, MarksNote, originOf, TimingLine, verdictOf, VerdictTitle } from '@/components/ResultView'
+import { LogoMark, LogoWord } from '@/components/Logo'
+import { ResultBody } from '@/components/ResultBody'
+import { AnnotatedImage, EmptyResult, verdictOf } from '@/components/ResultView'
 import { ModelPanel } from '@/components/ModelPanel'
 import { PiPanel } from '@/components/PiPanel'
 import {
@@ -27,6 +29,7 @@ import {
   type Status,
 } from '@/lib/api'
 import { isTouchDevice, preparePhoto } from '@/lib/photo'
+import { useMedia } from '@/lib/useMedia'
 
 const HISTORY = 8
 
@@ -44,6 +47,8 @@ function imageSize(url: string): Promise<{ w: number; h: number }> {
 
 export default function App() {
   const touch = isTouchDevice()
+  // Celular y tableta: la cámara ocupa toda la pantalla y el resultado sube encima.
+  const compact = !useMedia('(min-width: 1024px)')
   const [status, setStatus] = useState<Status | null>(null)
   const [offline, setOffline] = useState(false)
   const [tab, setTab] = useState('analizar')
@@ -57,11 +62,10 @@ export default function App() {
   )
   const [deviceLive, setDeviceLive] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  const [marks, setMarks] = useState(true)
+  const [resultOpen, setResultOpen] = useState(false)
   const deviceCam = useRef<DeviceCameraHandle>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
   const galleryInput = useRef<HTMLInputElement>(null)
-  const resultRef = useRef<HTMLElement>(null)
   const idRef = useRef(0)
 
   useEffect(() => {
@@ -90,10 +94,7 @@ export default function App() {
         return [a, ...hs].slice(0, HISTORY)
       })
       setSelected(a.id)
-      setMarks(true)
-      // En pantallas angostas el resultado queda debajo: se baja hasta él.
-      if (matchMedia('(max-width: 1023px)').matches)
-        requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      setResultOpen(true)
     },
     [],
   )
@@ -108,6 +109,7 @@ export default function App() {
 
   const runCamera = useCallback(async () => {
     if (busy) return
+    setResultOpen(false)
     setBusy(true)
     try {
       const r = await analyzeCamera(conf)
@@ -137,6 +139,7 @@ export default function App() {
   // Cámara en vivo de este dispositivo: se toma el cuadrado central del cuadro actual.
   const runDevice = useCallback(async () => {
     if (busy || !deviceLive) return
+    setResultOpen(false)
     setBusy(true)
     try {
       const shot = await deviceCam.current?.capture()
@@ -149,6 +152,7 @@ export default function App() {
 
   const runPhoto = async (file: File) => {
     if (busy) return
+    setResultOpen(false)
     setBusy(true)
     try {
       const photo = await preparePhoto(file)
@@ -181,28 +185,40 @@ export default function App() {
   const current = history.find((h) => h.id === selected) ?? null
   const cameraOnline = Boolean(status?.camera.online) && !offline
   const ready = Boolean(status?.model_ready)
-  const canAnalyze = source === 'usb' ? cameraOnline : deviceLive
-  const expand = <ExpandButton expanded={expanded} onClick={() => setExpanded((v) => !v)} />
+  const canPick = !busy && ready && !offline
+  // Celular sin video en vivo (p. ej. entró por http://): la cámara nativa sí funciona.
+  const shootMode = source === 'device' && !deviceLive && touch ? 'photo' : 'live'
+  const canShoot = ready && (source === 'usb' ? cameraOnline : shootMode === 'photo' ? canPick : deviceLive)
+  const shoot = () => {
+    if (source === 'usb') runCamera()
+    else if (shootMode === 'photo') cameraInput.current?.click()
+    else runDevice()
+  }
+  const dark = compact || expanded
+  const switcher = <SourceSwitch value={source} onChange={setSource} disabled={busy} dark={dark} />
+  const slider = <ConfSlider conf={conf} setConf={setConf} />
+  const toaster = <Toaster theme="light" position="top-center" richColors />
+  // La foto toma el alto que sobra, para que el resultado quepa sin scroll (lo demás, en rem).
+  const rows = new Set(current?.detections.map((d) => d.class_id)).size || 1
+  const restRem = 22.5 + 3.3 * rows + (history.length > 1 ? 5.5 : 0)
+  const body = (photoHeight: string) =>
+    current && <ResultBody a={current} busy={busy} history={history} onSelect={setSelected} photoHeight={photoHeight} />
 
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="min-h-dvh gap-0 bg-background">
-      <Toaster theme="light" position="top-center" richColors />
+    <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="h-dvh gap-0 overflow-hidden bg-background">
+      {!expanded && toaster}
 
-      <header className="sticky top-0 z-30 border-b bg-card">
-        <div className="mx-auto flex max-w-[110rem] items-center gap-6 px-4 py-2.5 md:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#3d7a4b] to-[#1f4128] text-white shadow-sm">
-              <Leaf className="size-5" aria-hidden />
-            </span>
-            <div className="min-w-0 leading-tight">
-              <h1 className="text-[1.3rem] font-bold tracking-tight">CoffeeVision</h1>
-              <p className="truncate text-[0.82rem] text-muted-foreground max-sm:hidden">Daño en hojas de café, analizado en la Raspberry Pi</p>
-            </div>
-          </div>
+      <header className="z-30 shrink-0 border-b bg-card">
+        <div className="mx-auto flex max-w-[110rem] items-center gap-6 px-4 py-2 md:px-6">
+          <h1 className="flex min-w-0 items-center gap-2.5">
+            <LogoMark className="size-10 shrink-0 max-md:size-9" />
+            <span className="sr-only">CoffeeVision</span>
+            <LogoWord aria-hidden className="h-[1.35rem] w-auto text-primary md:h-[1.5rem]" />
+          </h1>
 
           {/* Escritorio: pestañas arriba. Celular: barra fija abajo, como una app. */}
           <TabsList
-            className="h-11 gap-1 rounded-xl bg-muted p-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:h-auto max-md:w-full max-md:justify-around max-md:rounded-none max-md:border-t max-md:bg-card max-md:px-2 max-md:pt-1.5 max-md:pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+            className="h-11 gap-1 rounded-xl bg-muted p-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:h-(--nav) max-md:w-full max-md:justify-around max-md:rounded-none max-md:border-t max-md:bg-card max-md:px-2 max-md:pt-1.5 max-md:pb-[max(0.375rem,env(safe-area-inset-bottom))]"
           >
             <NavTab value="analizar" icon={ScanLine}>
               Analizar
@@ -219,173 +235,121 @@ export default function App() {
         </div>
       </header>
 
-      <TabsContent value="analizar" className="text-base max-md:pb-24">
-        <main className="mx-auto grid max-w-[110rem] gap-4 p-3 md:gap-5 md:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,34%)] lg:items-start">
+      {/* Una sola pantalla, sin scroll: la cámara toma el alto que sobre. */}
+      <TabsContent value="analizar" className="min-h-0 text-base max-md:pb-(--nav)">
+        <main className="mx-auto flex h-full max-w-[110rem] flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(24rem,34%)] lg:gap-5 lg:overflow-y-auto lg:p-4">
           {/* ---------- Captura ---------- */}
-          <section className="flex flex-col gap-4 rounded-2xl border bg-card p-4 shadow-sm md:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-[1.2rem] font-semibold tracking-tight">Tomar la foto</h2>
-                <p className="text-[0.92rem] text-muted-foreground">
-                  {source === 'usb'
-                    ? 'Video de la webcam conectada a la Raspberry Pi.'
-                    : touch
-                      ? 'Video de la cámara de este celular.'
-                      : 'Video de la cámara de este equipo.'}
-                </p>
+          <section
+            aria-label="Cámara"
+            className="flex min-h-0 flex-1 flex-col lg:min-h-[24rem] lg:gap-3.5 lg:rounded-2xl lg:border lg:bg-card lg:p-4 lg:shadow-sm"
+          >
+            {!compact && (
+              <div className="flex shrink-0 items-center justify-between gap-5">
+                {switcher}
+                {slider}
               </div>
-              <SourceSwitch value={source} onChange={setSource} disabled={busy} />
-            </div>
+            )}
 
             <CameraStage
               expanded={expanded}
               onExpandedChange={setExpanded}
+              compact={compact}
               analyzing={busy}
-              canAnalyze={ready && canAnalyze}
-              onAnalyze={source === 'usb' ? runCamera : runDevice}
-              verdict={history[0] ? verdictOf(history[0]).text : null}
+              canShoot={canShoot}
+              onShoot={shoot}
+              shootMode={shootMode}
+              canPick={canPick}
+              onPick={() => galleryInput.current?.click()}
+              sourceSwitch={switcher}
+              settings={slider}
+              lastThumb={current && <LastThumb a={current} onClick={() => setResultOpen(true)} />}
+              result={body('max(11rem, min(46dvh, 100dvh - 28rem))')}
+              resultOpen={resultOpen}
+              onResultOpenChange={setResultOpen}
+              toaster={expanded && toaster}
             >
               {source === 'usb' ? (
-                <LiveView
-                  src={status ? streamUrl(status) : null}
-                  online={cameraOnline}
-                  analyzing={busy}
-                  expanded={expanded}
-                  action={expand}
-                />
+                <LiveView src={status ? streamUrl(status) : null} online={cameraOnline} analyzing={busy} />
               ) : (
-                <DeviceCamera
-                  handle={deviceCam}
-                  analyzing={busy}
-                  onReady={setDeviceLive}
-                  httpsPort={status?.https_port ?? null}
-                  expanded={expanded}
-                  action={expand}
-                />
+                <DeviceCamera handle={deviceCam} analyzing={busy} onReady={setDeviceLive} httpsPort={status?.https_port ?? null} />
               )}
             </CameraStage>
 
-            <div className="flex flex-wrap items-center gap-3">
-              {source === 'usb' || deviceLive || !touch ? (
+            {!compact && (
+              <div className="flex shrink-0 items-center gap-3">
                 <Button
                   size="lg"
-                  onClick={source === 'usb' ? runCamera : runDevice}
-                  disabled={busy || !ready || !canAnalyze}
-                  className="h-12 gap-2.5 rounded-xl px-5 text-[1.05rem] font-semibold max-sm:flex-1"
+                  onClick={shoot}
+                  disabled={busy || !canShoot}
+                  className="h-13 flex-1 gap-2.5 rounded-xl px-6 text-[1.15rem] font-semibold"
                 >
-                  {busy ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <ScanLine className="size-5" aria-hidden />}
-                  {busy ? 'Analizando…' : 'Analizar hoja'}
+                  {busy ? (
+                    <LoaderCircle className="size-5 animate-spin" aria-hidden />
+                  ) : shootMode === 'photo' ? (
+                    <Camera className="size-5" aria-hidden />
+                  ) : (
+                    <ScanLine className="size-5" aria-hidden />
+                  )}
+                  {busy ? 'Analizando…' : shootMode === 'photo' ? 'Tomar foto' : 'Analizar hoja'}
                   {!busy && !touch && (
                     <Kbd className="ml-1 h-6 bg-primary-foreground/20 px-1.5 text-[0.8rem] text-primary-foreground">Espacio</Kbd>
                   )}
                 </Button>
-              ) : (
-                // Celular sin video en vivo (p. ej. entró por http://): la cámara nativa sí funciona.
                 <Button
                   size="lg"
-                  onClick={() => cameraInput.current?.click()}
-                  disabled={busy || !ready || offline}
-                  className="h-12 flex-1 gap-2.5 rounded-xl px-5 text-[1.05rem] font-semibold sm:flex-none"
+                  variant="outline"
+                  onClick={() => galleryInput.current?.click()}
+                  disabled={!canPick}
+                  className="h-13 gap-2 rounded-xl px-5 text-[1.05rem]"
                 >
-                  {busy ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Camera className="size-5" aria-hidden />}
-                  {busy ? 'Analizando…' : 'Tomar foto'}
+                  <ImageUp className="size-5" aria-hidden /> Subir foto
                 </Button>
-              )}
-              <Button
-                size="lg"
-                variant="outline"
-                onClick={() => galleryInput.current?.click()}
-                disabled={busy || !ready || offline}
-                className="h-12 gap-2 rounded-xl px-4 text-[1.05rem] max-sm:flex-1"
-              >
-                <ImageUp className="size-5" aria-hidden /> Subir foto
-              </Button>
-              {/* capture="environment": abre la cámara trasera del celular. Funciona por http://. */}
-              <input ref={cameraInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={onPick} />
-              <input ref={galleryInput} type="file" accept="image/*" className="hidden" onChange={onPick} />
-
-              <ConfSlider conf={conf} setConf={setConf} />
-            </div>
-          </section>
-
-          {/* ---------- Resultado ---------- */}
-          <section
-            ref={resultRef}
-            className="flex min-w-0 scroll-mt-20 flex-col gap-4 rounded-2xl border bg-card p-4 shadow-sm md:p-5"
-            aria-live="polite"
-            aria-busy={busy}
-          >
-            {current ? (
-              <>
-                <div className="space-y-1.5">
-                  <p className="flex items-center gap-2 text-[0.92rem] text-muted-foreground">
-                    {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-                    {busy ? 'Analizando una foto nueva…' : originOf(current)}
-                  </p>
-                  <VerdictTitle key={current.id} a={current} />
-                </div>
-                <div className={`flex flex-col gap-5 transition-opacity ${busy ? 'opacity-40' : ''}`}>
-                  {/* Solo se fija el ancho: el alto sale de la proporción de la foto, así nunca tapa lo de abajo. */}
-                  <figure className="space-y-2">
-                    <div className="relative mx-auto w-full" style={{ maxWidth: `calc(52dvh * ${aspectOf(current)})` }}>
-                      <AnnotatedImage a={current} marks={marks} className="h-auto w-full" />
-                      {current.detections.length > 0 && (
-                        <button
-                          onClick={() => setMarks((m) => !m)}
-                          aria-pressed={!marks}
-                          className="absolute top-2.5 right-2.5 flex h-9 items-center gap-1.5 rounded-full bg-black/65 px-3 text-[0.85rem] font-medium text-white backdrop-blur-sm transition hover:bg-black/80"
-                        >
-                          {marks ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-                          {marks ? 'Ocultar marcas' : 'Ver marcas'}
-                        </button>
-                      )}
-                    </div>
-                    <figcaption className="text-center text-[0.85rem] text-muted-foreground empty:hidden">
-                      <MarksNote a={current} marks={marks} />
-                    </figcaption>
-                  </figure>
-                  <Findings a={current} />
-                  <TimingLine a={current} />
-                </div>
-                {history.length > 1 && (
-                  <div className="flex gap-2 overflow-x-auto border-t pt-4">
-                    {history.map((h) => {
-                      const on = h.id === selected
-                      return (
-                        <button
-                          key={h.id}
-                          onClick={() => setSelected(h.id)}
-                          aria-pressed={on}
-                          aria-label={`${verdictOf(h).text}, ${h.at.toLocaleTimeString('es-CO')}`}
-                          className={`relative size-14 shrink-0 overflow-hidden rounded-lg transition-opacity ${on ? '' : 'opacity-55 hover:opacity-100'}`}
-                        >
-                          <AnnotatedImage a={h} compact className="size-full rounded-none" />
-                          <span className="absolute inset-x-0 bottom-0 h-1" style={{ background: verdictOf(h).color }} />
-                          {/* Borde por dentro: un ring por fuera lo recorta el contenedor con scroll. */}
-                          <span
-                            aria-hidden
-                            className={`pointer-events-none absolute inset-0 rounded-lg ring-inset ${on ? 'ring-[3px] ring-primary' : 'ring-1 ring-black/10'}`}
-                          />
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </>
-            ) : (
-              <EmptyResult ready={ready || !status} source={source} touch={touch} />
+              </div>
             )}
+            {/* capture="environment": abre la cámara trasera del celular. Funciona por http://. */}
+            <input ref={cameraInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={onPick} />
+            <input ref={galleryInput} type="file" accept="image/*" className="hidden" onChange={onPick} />
           </section>
+
+          {/* ---------- Resultado (en celular sube sobre la cámara) ---------- */}
+          {!compact && (
+            <section
+              className="min-h-0 min-w-0 overflow-y-auto rounded-2xl border bg-card p-5 shadow-sm"
+              aria-label="Resultado"
+              aria-live="polite"
+              aria-busy={busy}
+            >
+              {body(`max(11rem, 100dvh - ${restRem}rem)`) ?? <EmptyResult ready={ready || !status} source={source} touch={touch} />}
+            </section>
+          )}
         </main>
       </TabsContent>
 
-      <TabsContent value="modelo" className="text-base max-md:pb-24">
+      <TabsContent value="modelo" className="min-h-0 overflow-y-auto text-base max-md:pb-(--nav)">
         <ModelPanel />
       </TabsContent>
-      <TabsContent value="pi" className="text-base max-md:pb-24">
+      <TabsContent value="pi" className="min-h-0 overflow-y-auto text-base max-md:pb-(--nav)">
         <PiPanel status={status} />
       </TabsContent>
     </Tabs>
+  )
+}
+
+/** Último resultado, junto al botón de disparo: lo vuelve a abrir. */
+function LastThumb({ a, onClick }: { a: Analysis; onClick: () => void }) {
+  const v = verdictOf(a)
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Ver el último resultado: ${v.text}`}
+      className="flex flex-col items-center gap-1 text-[0.8rem] font-medium text-white/80 outline-none focus-visible:[&>span]:ring-3"
+    >
+      <span className="block size-11 overflow-hidden rounded-xl border-2 ring-[#a9d3b3]" style={{ borderColor: v.color }}>
+        <AnnotatedImage a={a} compact className="size-full rounded-none" />
+      </span>
+      Resultado
+    </button>
   )
 }
 
@@ -401,13 +365,21 @@ function NavTab({ value, icon: Icon, children }: { value: string; icon: LucideIc
   )
 }
 
-function SourceSwitch({ value, onChange, disabled }: { value: Source; onChange: (s: Source) => void; disabled: boolean }) {
-  const opts: { id: Source; label: string; icon: LucideIcon }[] = [
-    { id: 'usb', label: 'Webcam de la Pi', icon: Webcam },
+function SourceSwitch({ value, onChange, disabled, dark }: { value: Source; onChange: (s: Source) => void; disabled: boolean; dark: boolean }) {
+  const opts: { id: Source; label: ReactNode; icon: LucideIcon }[] = [
+    {
+      id: 'usb',
+      label: (
+        <span>
+          Webcam <span className="max-sm:sr-only">de la</span> Pi
+        </span>
+      ),
+      icon: Webcam,
+    },
     { id: 'device', label: 'Mi cámara', icon: Smartphone },
   ]
   return (
-    <div role="radiogroup" aria-label="Fuente de la foto" className="flex rounded-xl bg-muted p-1 max-sm:w-full">
+    <div role="radiogroup" aria-label="Fuente de la foto" className={`flex min-w-0 rounded-xl p-1 max-sm:w-full ${dark ? 'bg-white/12' : 'bg-muted'}`}>
       {opts.map(({ id, label, icon: Icon }) => {
         const on = value === id
         return (
@@ -417,11 +389,15 @@ function SourceSwitch({ value, onChange, disabled }: { value: Source; onChange: 
             aria-checked={on}
             disabled={disabled}
             onClick={() => onChange(id)}
-            className={`flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-[0.92rem] font-medium whitespace-nowrap transition-all disabled:opacity-50 max-sm:flex-1 ${
-              on ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+            className={`flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-[0.92rem] font-medium whitespace-nowrap transition-all disabled:opacity-50 max-sm:flex-1 max-sm:gap-1.5 max-sm:px-1.5 ${
+              on
+                ? 'bg-card text-foreground shadow-sm'
+                : dark
+                  ? 'text-white/75 hover:text-white'
+                  : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <Icon className="size-4" aria-hidden />
+            <Icon className="size-4 shrink-0" aria-hidden />
             {label}
           </button>
         )
@@ -432,8 +408,8 @@ function SourceSwitch({ value, onChange, disabled }: { value: Source; onChange: 
 
 function ConfSlider({ conf, setConf }: { conf: number; setConf: (v: number) => void }) {
   return (
-    <div className="ml-auto flex min-w-0 flex-[1_1_15rem] items-center gap-3 max-sm:ml-0 max-sm:basis-full lg:max-w-[22rem]">
-      <span id="conf-label" className="text-[0.92rem] whitespace-nowrap text-muted-foreground">
+    <div className="mx-auto flex w-full max-w-[24rem] min-w-0 items-center gap-3 lg:mr-0">
+      <span id="conf-label" className="text-[0.92rem] whitespace-nowrap opacity-75">
         Confianza mínima
       </span>
       <Slider
