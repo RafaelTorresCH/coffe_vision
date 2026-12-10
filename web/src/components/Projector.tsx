@@ -121,7 +121,7 @@ export default function Projector() {
   const photo = slide > 0 ? photos[slide - 1] : null
   return (
     <div
-      className={`grid min-h-dvh bg-background lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27vw] lg:overflow-hidden ${idle ? 'cursor-none' : ''}`}
+      className={`grid min-h-dvh grid-cols-1 bg-background lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27vw] lg:overflow-hidden ${idle ? 'cursor-none' : ''}`}
     >
       <h1 className="sr-only">CoffeeVision: cómo entrar a la demo</h1>
 
@@ -183,7 +183,9 @@ export default function Projector() {
             </>
           )}
           <Control icon={Images} label={last ? 'Cambiar hojas' : 'Cargar fotos de hojas'} onClick={() => picker.current?.click()} />
-          <Control icon={Settings2} label="Red y dirección" on={settings} onClick={() => setSettings((s) => !s)} />
+          <span className="max-lg:hidden">
+            <Control icon={Settings2} label="Red y dirección" on={settings} onClick={() => setSettings((s) => !s)} />
+          </span>
           <Control icon={Maximize2} label="Pantalla completa" compact onClick={toggleFullscreen} />
         </Controls>
         {settings && <SettingsPanel config={config} onSave={save} onClose={() => setSettings(false)} />}
@@ -314,7 +316,7 @@ function Counter({ status, offline }: { status: Status | null; offline: boolean 
 function Controls({ hidden, children }: { hidden: boolean; children: ReactNode }) {
   return (
     <div
-      className={`absolute bottom-[1.2vw] left-[2.4vw] z-10 flex items-center gap-1 rounded-2xl border bg-card p-1.5 shadow-lg transition-opacity duration-300 focus-within:opacity-100 ${
+      className={`absolute bottom-[1.2vw] left-[2.4vw] z-10 flex max-w-[95.2vw] flex-wrap items-center gap-1 rounded-2xl border bg-card p-1.5 shadow-lg transition-opacity duration-300 focus-within:opacity-100 ${
         hidden ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
