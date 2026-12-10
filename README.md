@@ -2,6 +2,8 @@
 
 CoffeeVision detecta daño visible en hojas de café en una Raspberry Pi 3B: **roya**, **coco** (daño atribuido a picudos) y **minador**. El modelo es YOLO11n, afinado con CoffeeLeaf‑CO v2.1.0. La página muestra el video en vivo de la webcam. Al presionar **Analizar hoja**, la Pi toma una foto, la analiza y marca las zonas dañadas.
 
+La foto también puede venir de la cámara del equipo que abre la página (PC o celular): abre **`https://192.168.1.57:8443`**, acepta el aviso del certificado propio la primera vez, elige **Mi cámara** y presiona **Analizar hoja**. El navegador solo presta la cámara por HTTPS; por `http://…:8000` todo lo demás funciona igual.
+
 Arquitectura: dos contenedores.
 
 - `camara`: ustreamer reenvía el MJPEG de la webcam tal cual, sin recomprimir. Solo lo lee la app, en `127.0.0.1:8080`. El navegador ve el video en `:8000/api/stream`: la app reenvía el último cuadro sin recomprimirlo y reparte `STREAM_FPS` (6 por defecto) entre todas las pantallas, para no llenar el Wi-Fi.
@@ -87,7 +89,7 @@ Con Node 24 en el PC, desde `web/`: `npm ci` y luego `$env:VITE_PI_HOST="192.168
 - [ ] Fuente de 5.1 V y 2.5 A micro‑USB (la oficial) con cable corto y grueso.
 - [ ] Disipador o ventilador puesto.
 - [ ] Cable Ethernet directo entre la Pi y el portátil. No depender del Wi‑Fi del salón.
-- [ ] De 5 a 10 fotos de hojas en el portátil, de respaldo para **Subir foto** si falla la cámara.
+- [ ] De 5 a 10 fotos de hojas en el portátil, de respaldo para **Subir foto** si falla la webcam. Probar también con un celular en la misma red: `https://192.168.1.57:8443`, aceptar el certificado, **Mi cámara** y **Analizar hoja**.
 - [ ] Luz pareja sobre la hoja y la hoja dentro del cuadro guía.
 - [ ] Ensayo de 10 minutos seguidos analizando hojas, vigilando la pestaña **Raspberry Pi**: temperatura por debajo de 75 °C y sin aviso de subvoltaje.
 - [ ] Modelo y umbrales congelados: `conf 0.25`, `IoU 0.7` (variables `CONF` e `IOU` en `docker-compose.yml`).
@@ -101,9 +103,12 @@ coffe_vision/
 ├── app/
 │   ├── Dockerfile          # python:3.13-slim + NCNN, sin torch
 │   ├── requirements.txt
+│   ├── entrypoint.sh       # crea el certificado HTTPS la primera vez y arranca la app
 │   ├── coffeevision/
+│   │   ├── __main__.py     # arranque: HTTP en :8000 y HTTPS en :8443
 │   │   ├── detector.py     # letterbox tipo cv2, forward NCNN, NMS por clase
 │   │   ├── server.py       # API (/api/status, /api/model, /api/analyze/*) y web estática
+│   │   ├── stream.py       # video: una sola lectura de la cámara para todas las pantallas
 │   │   └── system.py       # temperatura, CPU, RAM y subvoltaje leídos de /sys
 │   └── model/              # model.ncnn.param/.bin, model.json, training/ (results.csv, gráficas)
 ├── web/                    # React + Vite + Tailwind + shadcn/ui; build en web/dist
