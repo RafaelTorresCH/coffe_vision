@@ -7,6 +7,7 @@ botón, la analiza con NCNN y sirve la página React compilada.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import csv
 import json
@@ -40,6 +41,7 @@ HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "8443"))
 # la versión segura, la única donde el navegador presta la cámara del dispositivo.
 TLS_CERT = Path(os.environ.get("TLS_CERT", "/srv/certs/cert.pem"))
 MAX_UPLOAD = 15 * 1024 * 1024
+MAX_QUEUE = int(os.environ.get("MAX_QUEUE", "15"))  # fotos esperando turno, para no llenar la RAM
 MAX_PIXELS = 40_000_000
 TRAINING_DIR = MODEL_DIR / "training"
 PLOTS = (
@@ -54,6 +56,8 @@ PLOTS = (
 
 state: dict = {"detector": None, "started": time.time(), "analyses": 0}
 hub = StreamHub(CAMERA_URL, STREAM_FPS)
+turn = asyncio.Lock()  # por orden de llegada
+waiting = 0
 
 
 @asynccontextmanager
@@ -97,6 +101,38 @@ def _run_analysis(data: bytes, square_crop: bool, conf: float, iou: float) -> di
     return result
 
 
+async def _analyze_in_turn(request: Request, data: bytes, crop: bool, conf: float, iou: float) -> dict:
+    """Analiza por orden de llegada: la Pi solo puede con una foto a la vez.
+
+    Así varios celulares pueden analizar al tiempo: cada uno espera su turno (~1,2 s por
+    foto) en vez de recibir un error.
+    """
+    global waiting
+    if waiting >= MAX_QUEUE:
+        raise Busy("Hay muchas fotos en espera. Intenta de nuevo en unos segundos.")
+    t = time.perf_counter()
+    waiting += 1
+    try:
+        await turn.acquire()
+    finally:
+        waiting -= 1
+    try:
+        if await request.is_disconnected():  # se fue mientras esperaba: no se gasta CPU en su foto
+            raise Busy("El celular se desconectó")
+        queue_ms = (time.perf_counter() - t) * 1000
+        # shield: si el navegador cancela a mitad, el turno no se suelta hasta que termine la red.
+        job = asyncio.ensure_future(run_in_threadpool(_run_analysis, data, crop, conf, iou))
+        try:
+            result = await asyncio.shield(job)
+        except asyncio.CancelledError:
+            await asyncio.wait([job])
+            raise
+    finally:
+        turn.release()
+    result["timing_ms"]["queue"] = round(queue_ms, 1)
+    return result
+
+
 def _error(msg: str, status: int) -> JSONResponse:
     return JSONResponse({"error": msg}, status_code=status)
 
@@ -105,8 +141,6 @@ async def analyze_capture(request: Request) -> Response:
     conf = _float_param(request, "conf", DEFAULT_CONF, 0.01, 0.99)
     iou = _float_param(request, "iou", DEFAULT_IOU, 0.1, 0.95)
     crop = request.query_params.get("crop", "1") != "0"
-    if _detector().busy:
-        return _error("Ya hay un análisis en curso", 409)
     t = time.perf_counter()
     try:
         data = await run_in_threadpool(_fetch_snapshot)
@@ -114,7 +148,7 @@ async def analyze_capture(request: Request) -> Response:
         return _error(f"No se pudo tomar la foto de la cámara: {exc}", 503)
     fetch_ms = (time.perf_counter() - t) * 1000
     try:
-        result = await run_in_threadpool(_run_analysis, data, crop, conf, iou)
+        result = await _analyze_in_turn(request, data, crop, conf, iou)
     except Busy as exc:
         return _error(str(exc), 409)
     result["timing_ms"]["capture"] = round(fetch_ms, 1)
@@ -137,11 +171,9 @@ async def analyze_upload(request: Request) -> Response:
     data = await request.body()
     if not data or len(data) > MAX_UPLOAD:
         return _error("Archivo vacío o demasiado grande", 400)
-    if _detector().busy:
-        return _error("Ya hay un análisis en curso", 409)
     t = time.perf_counter()
     try:
-        result = await run_in_threadpool(_run_analysis, data, crop, conf, iou)
+        result = await _analyze_in_turn(request, data, crop, conf, iou)
     except Busy as exc:
         return _error(str(exc), 409)
     except Exception as exc:
@@ -175,6 +207,7 @@ async def status(request: Request) -> Response:
         {
             "model_ready": det is not None,
             "busy": bool(det and det.busy),
+            "waiting": waiting,
             "backend": det and f"{det.backend} · {det.threads} hilos",
             "warmup_ms": det and round(det.warmup_ms),
             "uptime_s": round(time.time() - state["started"]),
