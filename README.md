@@ -30,6 +30,19 @@ Todo lo de esta tabla se midió en esta Pi el 10 de diciembre de 2026.
 | Responder "ocupado" | Correcto. | Un solo análisis a la vez: HTTP 409 si está ocupado, y el botón se desactiva mientras analiza. |
 | Devolver la imagen anotada | Generar PNG o recomprimir en la Pi gasta CPU. | La Pi devuelve el JPEG tal cual y las cajas. El navegador dibuja todo en SVG. |
 
+## Red propia para la demo
+
+La Pi puede crear su propia red Wi-Fi, sin internet. Su DNS responde con la IP de la Pi para cualquier nombre, así que toda dirección `http` lleva a **http://coffeevision.lan**. Con la Pi conectada al router por cable:
+
+```bash
+sudo ./scripts/red-demo.sh instalar NOMBRE CLAVE   # la guarda, sin encenderla
+sudo coffeevision-red probar 10                    # la enciende y a los 10 minutos vuelve al Wi-Fi de antes
+sudo coffeevision-red activar                      # la deja fija: se crea sola al prender la Pi
+sudo coffeevision-red casa                         # vuelve al Wi-Fi de antes
+```
+
+En la presentación, abre **`/?proyector=1`** en el computador del video beam: muestra un QR para entrar a la red y otro para abrir la página. En el celular se usa **Tomar foto**, que abre la cámara normal y no necesita HTTPS. Varios celulares pueden analizar a la vez: cada foto espera su turno, algo más de un segundo por foto.
+
 ## Arranque automático
 
 Los dos contenedores tienen `restart: unless-stopped` y `docker.service` está habilitado: al enchufar la Pi, en 1 a 2 minutos queda `http://192.168.1.57:8000` (IP fija desde el router). Para apagarla sin dañar la microSD, en la Pi: `sudo poweroff`, esperar a que el LED verde deje de parpadear y desconectar.
@@ -114,6 +127,7 @@ coffe_vision/
 ├── web/                    # React + Vite + Tailwind + shadcn/ui; build en web/dist
 └── scripts/
     ├── build-web.sh        # Pi: compila web/ en un contenedor node desechable
+    ├── red-demo.sh         # Pi: crea su propia red Wi-Fi y lleva todo a la app
     ├── deploy.ps1          # PC: build arm64 + copia + arranque en la Pi
     ├── bench.py            # latencia y RAM con el mismo motor de la app
     └── parity.py           # compara las cajas de NCNN con las del .pt original
