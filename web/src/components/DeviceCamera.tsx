@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'r
 import type { Ref, SyntheticEvent } from 'react'
 import { Camera, CameraOff, LoaderCircle, LockKeyhole, RotateCw, SwitchCamera } from 'lucide-react'
 import { HintPill, MediaFrame } from '@/components/MediaFrame'
+import { CAMERA_HASH, canStreamCamera } from '@/lib/demo'
 import { isTouchDevice } from '@/lib/photo'
 
 /** Lado máximo del recorte que se manda a la Pi: el modelo lo reduce a 640 de todas formas. */
@@ -15,6 +16,8 @@ export interface DeviceCameraHandle {
 interface Props {
   handle: Ref<DeviceCameraHandle>
   analyzing: boolean
+  /** Hay fila: todavía no es el turno de esta foto. */
+  waiting: boolean
   onReady: (ready: boolean) => void
   /** Puerto HTTPS de la Pi, para ofrecer el cambio cuando se entra por http://. */
   httpsPort: number | null
@@ -56,12 +59,10 @@ async function reasonOf(e: DOMException): Promise<CamState> {
  * cámara trasera del celular). El navegador solo la presta en un contexto seguro
  * (HTTPS o localhost): por http://IP:8000 se ofrece pasar a https://IP:8443.
  */
-export function DeviceCamera({ handle, analyzing, onReady, httpsPort }: Props) {
+export function DeviceCamera({ handle, analyzing, waiting, onReady, httpsPort }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const [state, setState] = useState<CamState>(() =>
-    !window.isSecureContext || !navigator.mediaDevices?.getUserMedia ? 'insecure' : 'starting',
-  )
+  const [state, setState] = useState<CamState>(() => (canStreamCamera() ? 'starting' : 'insecure'))
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [deviceId, setDeviceId] = useState<string | null>(() => localStorage.getItem('cv-device-cam'))
   const [attempt, setAttempt] = useState(0)
@@ -187,7 +188,7 @@ export function DeviceCamera({ handle, analyzing, onReady, httpsPort }: Props) {
     const { videoWidth: w, videoHeight: h } = e.currentTarget
     if (w) setDims({ w, h })
   }
-  const httpsUrl = httpsPort ? `https://${location.hostname}:${httpsPort}${location.pathname}` : null
+  const httpsUrl = httpsPort ? `https://${location.hostname}:${httpsPort}${location.pathname}${location.search}${CAMERA_HASH}` : null
 
   return (
     <div className="absolute inset-0">
@@ -225,7 +226,7 @@ export function DeviceCamera({ handle, analyzing, onReady, httpsPort }: Props) {
         </button>
       )}
 
-      {state === 'live' && <HintPill analyzing={analyzing} />}
+      {state === 'live' && <HintPill analyzing={analyzing} waiting={waiting} />}
 
       {state === 'starting' && (
         <div className="absolute inset-0 flex items-center justify-center gap-3 text-[1.05rem] text-zinc-300">

@@ -47,6 +47,8 @@ export interface PiHealth {
 export interface Status {
   model_ready: boolean
   busy: boolean
+  /** Fotos en la fila, sin contar la que se está analizando. */
+  waiting?: number
   backend: string | null
   warmup_ms: number | null
   uptime_s: number

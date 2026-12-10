@@ -13,6 +13,8 @@ interface Props {
   src: string | null
   online: boolean
   analyzing: boolean
+  /** Hay fila: todavía no es el turno de esta foto. */
+  waiting: boolean
 }
 
 /**
@@ -20,7 +22,7 @@ interface Props {
  * lo que se analiza: el recorte cuadrado central de la foto (alto × alto, centrado).
  * Al analizar se congela y pasa un barrido. Llena a su contenedor.
  */
-export function LiveView({ src, online, analyzing }: Props) {
+export function LiveView({ src, online, analyzing, waiting }: Props) {
   const imgRef = useRef<HTMLImageElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [loaded, setLoaded] = useState(false)
@@ -167,7 +169,7 @@ export function LiveView({ src, online, analyzing }: Props) {
           <LoaderCircle className="size-6 animate-spin" aria-hidden /> Conectando con la cámara…
         </div>
       )}
-      {showVideo && loaded && <HintPill analyzing={analyzing} />}
+      {showVideo && loaded && <HintPill analyzing={analyzing} waiting={waiting} />}
     </div>
   )
 }
