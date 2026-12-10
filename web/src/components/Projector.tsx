@@ -22,9 +22,9 @@ interface Config {
   url: string
 }
 
-const KEY = 'cv-proyector'
-/** La red de la demo. La clave no va aquí, que el repositorio es público: se escribe en «Red y dirección». */
-const DEFAULTS: Config = { ssid: 'demo_coffeevision', password: '', url: 'http://coffeevision.lan' }
+const KEY = 'cv-proyector-2'
+/** La red de la demo: es la misma que crea scripts/red-demo.sh. Se puede cambiar en «Red y dirección». */
+const DEFAULTS: Config = { ssid: 'demo_coffeevision', password: 'coffeevision123', url: 'http://coffeevision.lan' }
 
 function loadConfig(): Config {
   try {
@@ -149,7 +149,7 @@ export default function Projector() {
             >
               <Step n={1} title="Conéctate al Wi-Fi" code={wifiCode(config)} codeLabel="QR para conectarse a la red Wi-Fi">
                 <p className="text-[1.9rem] leading-tight font-bold break-all">{config.ssid}</p>
-                {configured ? (
+                {configured || config.password ? (
                   <p className="text-[1.15rem] leading-snug text-muted-foreground">
                     {config.password ? (
                       <>
