@@ -11,11 +11,7 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
   server: {
     host: true,
-    // '/api/stream' antes que '/api': Vite usa la primera clave que coincide.
-    proxy: {
-      '/api/stream': { target: `http://${PI}:8080`, rewrite: () => '/stream' },
-      '/api': `http://${PI}:8000`,
-    },
+    proxy: { '/api': `http://${PI}:8000` },
   },
   build: { chunkSizeWarningLimit: 800 },
 })

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { CameraOff, LoaderCircle, Maximize2, Minimize2, ScanLine } from 'lucide-react'
 
+// Identifica esta pestaña: la Pi le mantiene un solo video aunque tenga que reconectar.
+const TAB = Math.random().toString(36).slice(2)
+
 interface Props {
   src: string | null
   online: boolean
@@ -26,6 +29,9 @@ export function LiveView({ src, online, analyzing, expanded, onExpandedChange, o
   const [loaded, setLoaded] = useState(false)
   const [frozen, setFrozen] = useState(false)
   const [retry, setRetry] = useState(0)
+  const [visible, setVisible] = useState(!document.hidden)
+  const showVideo = Boolean(src) && online
+  const streaming = showVideo && visible
 
   // Congela el último cuadro visible mientras la Pi analiza (solo se dibuja, no se lee).
   useEffect(() => {
@@ -45,23 +51,41 @@ export function LiveView({ src, online, analyzing, expanded, onExpandedChange, o
     }
   }, [analyzing, loaded])
 
+  // Pestaña oculta: se corta el video para no gastar el Wi-Fi de la Pi.
+  useEffect(() => {
+    const onVisibility = () => {
+      setVisible(!document.hidden)
+      if (document.hidden) setLoaded(false)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // El navegador no cierra un MJPEG al quitar el <img>: hay que quitarle el src.
+  useEffect(() => {
+    const img = imgRef.current
+    if (!img || !streaming) return
+    img.src = `${src}?c=${TAB}&r=${retry}`
+    return () => img.removeAttribute('src')
+  }, [src, streaming, retry])
+
   // onLoad no es confiable con MJPEG en todos los navegadores: se confirma el primer
   // cuadro mirando naturalWidth.
   useEffect(() => {
-    if (loaded || !online) return
+    if (loaded || !streaming) return
     const t = setInterval(() => {
       if ((imgRef.current?.naturalWidth ?? 0) > 0) setLoaded(true)
     }, 250)
     return () => clearInterval(t)
-  }, [loaded, online, retry])
+  }, [loaded, streaming, retry])
 
-  // Si el stream no arranca o se cae, reintenta cada 4 s.
+  // Si el video no arranca o se cae, reintenta a los 4, 8, 16 y 30 s.
   useEffect(() => {
-    if (online && !loaded) {
-      const t = setTimeout(() => setRetry((n) => n + 1), 4000)
+    if (streaming && !loaded) {
+      const t = setTimeout(() => setRetry((n) => n + 1), Math.min(4000 * 2 ** Math.min(retry, 3), 30000))
       return () => clearTimeout(t)
     }
-  }, [online, loaded, retry])
+  }, [streaming, loaded, retry])
 
   // Pantalla completa: Esc o el botón la cierran; se bloquea el scroll de la página.
   useEffect(() => {
@@ -86,7 +110,6 @@ export function LiveView({ src, online, analyzing, expanded, onExpandedChange, o
     }
   }, [expanded, onExpandedChange])
 
-  const showVideo = Boolean(src) && online
   const fit = 'absolute inset-0 size-full object-cover sm:object-contain'
 
   return (
@@ -99,11 +122,9 @@ export function LiveView({ src, online, analyzing, expanded, onExpandedChange, o
           expanded ? 'w-[min(100vw,100dvh)] sm:w-[min(100vw,calc(100dvh*16/9))]' : 'w-full rounded-md'
         }`}
       >
-        {showVideo && (
+        {streaming && (
           <img
-            key={retry}
             ref={imgRef}
-            src={`${src}?r=${retry}`}
             alt=""
             aria-label="Video en vivo de la cámara"
             className={`${fit} ${loaded ? 'opacity-100' : 'opacity-0'}`}
