@@ -1,17 +1,49 @@
 /* Carrusel de gráficas (Splide) y visor a pantalla completa (PhotoSwipe).
-   Solo usa variables del tema (--border, --primary, --foreground, --ring, --radius).
-   Sin sombras, sin blur: bloques separados por bordes de 1px. */
+   Solo usa variables del tema (--border, --primary, --foreground, --ring, --radius). */
 
 /* --- Carrusel principal --- */
 .plot-main { position: relative; }
-.plot-main .splide__track { border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+/* Perspectiva: la del centro de frente, las vecinas más chicas, giradas y apagadas.
+   Va en el marco y no en la diapositiva: Splide la mide para centrar, y un transform ahí la corre. */
+.plot-main .splide__track { padding-block: 0.5rem; }
+.plot-main .plot-main__frame {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: #fff;
+  overflow: hidden;
+  opacity: 0.45;
+  transform: scale(0.84);
+  transition: transform 0.75s cubic-bezier(.22, 1, .36, 1), opacity 0.5s, box-shadow 0.5s;
+}
+.plot-main .is-prev > .plot-main__frame { transform: perspective(1400px) scale(0.84) rotateY(16deg); transform-origin: 100% 50%; }
+.plot-main .is-next > .plot-main__frame { transform: perspective(1400px) scale(0.84) rotateY(-16deg); transform-origin: 0% 50%; }
+.plot-main .is-active > .plot-main__frame { opacity: 1; transform: none; box-shadow: 0 14px 34px -14px rgb(47 93 58 / 0.45); }
+.plot-main .splide__slide:not(.is-active) > .plot-main__frame { cursor: pointer; }
+.plot-main__frame img { transition: transform 0.6s cubic-bezier(.22, 1, .36, 1); }
+.plot-main .is-active > .plot-main__frame:hover img { transform: scale(1.03); }
+
+/* Tiempo que falta para la siguiente */
+.plot-main__time { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
+.plot-main .splide__toggle {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 2.5rem; height: 2.5rem; border-radius: 999px; background: var(--muted); color: var(--primary); cursor: pointer;
+  transition: background-color 0.15s;
+}
+.plot-main .splide__toggle:hover { background: var(--accent); }
+.plot-main .splide__toggle:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.plot-main .splide__progress { flex: 1; height: 0.3rem; border-radius: 999px; background: var(--border); overflow: hidden; }
+.plot-main .splide__progress__bar { height: 100%; background: var(--primary); }
+@media (prefers-reduced-motion: reduce) {
+  .plot-main .plot-main__frame, .plot-main__frame img { transition: none; }
+  .plot-main .is-prev > .plot-main__frame, .plot-main .is-next > .plot-main__frame { transform: scale(0.84); }
+}
 .plot-main__frame {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: clamp(15rem, 56vh, 40rem);
-  padding: 0.75rem 3.75rem;
+  height: clamp(15rem, 52vh, 38rem);
+  padding: 0.75rem;
   background: #fff;
   cursor: zoom-in;
 }
@@ -28,17 +60,19 @@
   width: 2.75rem;
   height: 2.75rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 999px;
   background: #fff;
   color: var(--foreground);
   transform: translateY(-50%);
   cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
+  box-shadow: 0 4px 14px -4px rgb(0 0 0 / 0.25);
+  transition: color 0.15s, border-color 0.15s, transform 0.25s cubic-bezier(.34, 1.56, .64, 1);
 }
 .plot-main .splide__arrow svg { width: 1.35rem; height: 1.35rem; }
 .plot-main .splide__arrow--prev { left: 0.6rem; }
 .plot-main .splide__arrow--next { right: 0.6rem; }
-.plot-main .splide__arrow:hover:not(:disabled) { color: var(--primary); border-color: var(--primary); }
+.plot-main .splide__arrow:hover:not(:disabled) { color: var(--primary); border-color: var(--primary); transform: translateY(-50%) scale(1.12); }
+.plot-main .splide__arrow:active:not(:disabled) { transform: translateY(-50%) scale(0.9); }
 .plot-main .splide__arrow:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
 
 /* --- Miniaturas --- */
@@ -49,16 +83,17 @@
   background: #fff;
   opacity: 0.55;
   cursor: pointer;
-  transition: opacity 0.15s, border-color 0.15s;
+  transition: opacity 0.25s, border-color 0.25s, transform 0.35s cubic-bezier(.34, 1.56, .64, 1);
 }
+.plot-thumbs .splide__track { padding-block: 0.35rem; }
 .plot-thumbs .splide__slide img { width: 100%; height: 100%; object-fit: contain; }
 .plot-thumbs .splide__slide:hover { opacity: 0.85; }
-.plot-thumbs .splide__slide.is-active { opacity: 1; border: 2px solid var(--primary); }
+.plot-thumbs .splide__slide.is-active { opacity: 1; border: 2px solid var(--primary); transform: translateY(-0.2rem); }
 .plot-thumbs .splide__slide:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
 
 /* En el celular se desliza con el dedo y se elige en las miniaturas: sin flechas encima de la gráfica */
 @media (max-width: 640px) {
-  .plot-main__frame { height: clamp(11rem, 60vw, 22rem); padding: 0.35rem; }
+  .plot-main__frame { height: clamp(11rem, 58vw, 22rem); padding: 0.35rem; }
   .plot-main .splide__arrows { display: none; }
 }
 

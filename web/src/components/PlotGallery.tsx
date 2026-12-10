@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize2, Pause, Play } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
 import Splide from '@splidejs/splide'
 import PhotoSwipeLightbox from 'photoswipe/lightbox'
 import '@splidejs/splide/dist/css/splide-core.min.css'
@@ -30,8 +31,9 @@ const plotSrc = (name: string) => `/api/model/plots/${name}`
 const titleOf = (titles: Record<string, string>, p: string) => titles[p] ?? p.replace(/\.png$/, '')
 
 /**
- * Gráficas del entrenamiento: carrusel Splide (fade, rewind) con miniaturas sincronizadas.
- * Un clic abre el visor a pantalla completa (PhotoSwipe): deslizar entre gráficas,
+ * Gráficas del entrenamiento: carrusel Splide en bucle, con las vecinas asomando a los lados
+ * en perspectiva, arrastre con inercia, avance automático con barra de tiempo y miniaturas
+ * sincronizadas. Un clic abre el visor a pantalla completa (PhotoSwipe): deslizar entre gráficas,
  * zoom con pellizco, doble toque o rueda, arrastrar para moverse y deslizar hacia abajo para cerrar.
  */
 export function PlotGallery({ plots, titles, src = plotSrc }: Props) {
@@ -58,12 +60,25 @@ export function PlotGallery({ plots, titles, src = plotSrc }: Props) {
   useEffect(() => {
     if (!mainRef.current || !thumbsRef.current || plots.length === 0) return
     const main = new Splide(mainRef.current, {
-      type: 'fade',
-      rewind: true,
-      speed: 350,
+      type: 'loop',
+      focus: 'center',
+      perPage: 1,
+      padding: '17%', // por aquí asoman las vecinas
+      gap: '1rem',
+      speed: 750,
+      easing: 'cubic-bezier(.22, 1, .36, 1)',
+      flickPower: 400,
+      updateOnMove: true, // la que llega empieza a crecer mientras se mueve
       pagination: false,
       keyboard: 'focused',
+      autoplay: true,
+      interval: 6000,
+      pauseOnHover: true,
+      pauseOnFocus: true,
+      breakpoints: { 640: { padding: '9%', gap: '0.5rem', arrows: false } },
       i18n: {
+        play: 'Reanudar el avance automático',
+        pause: 'Pausar el avance automático',
         prev: 'Gráfica anterior',
         next: 'Gráfica siguiente',
         carousel: 'carrusel',
@@ -83,6 +98,13 @@ export function PlotGallery({ plots, titles, src = plotSrc }: Props) {
       i18n: { slideX: 'Ver la gráfica %s', select: 'Elige la gráfica que se muestra arriba' },
     })
     main.on('move', (i: number) => setIndex(i))
+    // Un clic en la del centro la abre; en una vecina, la trae al centro. Va por Splide y no
+    // por onClick: en el bucle hay copias de las gráficas que React no conoce.
+    main.on('click', (slide) => {
+      const real = slide.slideIndex > -1 ? slide.slideIndex : slide.index
+      if (real === main.index) lightboxRef.current?.loadAndOpen(real)
+      else main.go(slide.index > main.index ? '>' : '<')
+    })
     main.sync(thumbs)
     main.mount()
     thumbs.mount()
@@ -143,10 +165,17 @@ export function PlotGallery({ plots, titles, src = plotSrc }: Props) {
         },
       })
     })
-    // Al cerrar, el carrusel queda en la gráfica que se estaba viendo.
+    // Con el visor abierto el carrusel se detiene; al cerrar queda en la gráfica que se veía.
+    let playing = false
+    lightbox.on('beforeOpen', () => {
+      const auto = splideRef.current?.Components.Autoplay
+      playing = auto ? !auto.isPaused() : false
+      auto?.pause()
+    })
     lightbox.on('close', () => {
       const i = lightbox.pswp?.currIndex
       if (i !== undefined) splideRef.current?.go(i)
+      if (playing) splideRef.current?.Components.Autoplay.play()
     })
     lightbox.init()
     lightboxRef.current = lightbox
@@ -164,9 +193,19 @@ export function PlotGallery({ plots, titles, src = plotSrc }: Props) {
   return (
     <div className="plot-gallery">
       <div className="mb-3 flex flex-col gap-x-6 gap-y-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 sm:flex-1" aria-live="polite">
-          <p className="text-[1.1rem] font-semibold">{title(current)}</p>
-          <p className="mt-0.5 max-w-[70ch] text-[0.95rem] leading-snug text-muted-foreground">{NOTES[current]}</p>
+        <div className="min-h-[4.2rem] min-w-0 sm:flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={current}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -14 }}
+              transition={{ duration: 0.2 }}
+            >
+              <p className="text-[1.1rem] font-semibold">{title(current)}</p>
+              <p className="mt-0.5 max-w-[70ch] text-[0.95rem] leading-snug text-muted-foreground">{NOTES[current]}</p>
+            </motion.div>
+          </AnimatePresence>
         </div>
         <div className="flex shrink-0 items-center justify-between gap-3">
           <span className="text-[0.95rem] text-muted-foreground tabular-nums">
@@ -193,11 +232,10 @@ export function PlotGallery({ plots, titles, src = plotSrc }: Props) {
         </div>
         <div className="splide__track">
           <ul className="splide__list">
-            {plots.map((p, i) => (
+            {plots.map((p) => (
               <li key={p} className="splide__slide">
                 <button
                   type="button"
-                  onClick={() => open(i)}
                   className="plot-main__frame"
                   aria-label={`${title(p)}: ver en pantalla completa`}
                 >
@@ -206,6 +244,19 @@ export function PlotGallery({ plots, titles, src = plotSrc }: Props) {
               </li>
             ))}
           </ul>
+        </div>
+        <div className="plot-main__time">
+          <button type="button" className="splide__toggle">
+            <span className="splide__toggle__play">
+              <Play className="size-4" aria-hidden />
+            </span>
+            <span className="splide__toggle__pause">
+              <Pause className="size-4" aria-hidden />
+            </span>
+          </button>
+          <div className="splide__progress">
+            <div className="splide__progress__bar" />
+          </div>
         </div>
       </div>
 

@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Info } from 'lucide-react'
+import { motion } from 'motion/react'
+import { AnimatedNumber, MotionCard } from '@/components/Motion'
+import { rise, slideIn, soft, stagger } from '@/lib/motion'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PlotGallery } from '@/components/PlotGallery'
 import { CLASSES, getModel, pct, type ModelInfo } from '@/lib/api'
@@ -66,19 +69,19 @@ export function ModelPanel() {
         </Badge>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      <motion.div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4" variants={stagger} initial="hidden" animate="show">
         {metrics.map(([k, v, note], i) => (
-          <Card key={k} className="gap-2 py-5">
-            <CardHeader className="px-5">
+          <MotionCard key={k} variants={rise} whileHover={{ y: -5 }} className="gap-2 py-4 sm:py-5">
+            <CardHeader className="px-4 sm:px-5">
               <CardDescription className="text-[1rem] font-medium text-foreground">{k}</CardDescription>
-              <CardTitle className={`text-[2.6rem] font-bold tabular-nums ${i === 0 ? 'text-primary' : ''}`}>
-                {v !== undefined ? pct(v, 1) : 'n/d'}
+              <CardTitle className={`text-[1.9rem] font-bold whitespace-nowrap tabular-nums sm:text-[2.6rem] ${i === 0 ? 'text-primary' : ''}`}>
+                {v !== undefined ? <AnimatedNumber value={v} format={(n) => pct(n, 1)} /> : 'n/d'}
               </CardTitle>
             </CardHeader>
-            <CardContent className="px-5 text-[0.95rem] leading-snug text-muted-foreground">{note}</CardContent>
-          </Card>
+            <CardContent className="px-4 text-[0.9rem] leading-snug text-muted-foreground sm:px-5 sm:text-[0.95rem]">{note}</CardContent>
+          </MotionCard>
         ))}
-      </div>
+      </motion.div>
 
       <Alert>
         <Info />
@@ -88,23 +91,29 @@ export function ModelPanel() {
         </AlertDescription>
       </Alert>
 
-      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-        <Card className="py-5">
+      <motion.div
+        className="grid gap-5 lg:grid-cols-[1.4fr_1fr]"
+        variants={stagger}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.15 }}
+      >
+        <MotionCard variants={rise} className="py-5">
           <CardHeader className="px-5">
             <CardTitle className="text-[1.2rem]">Qué detecta</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 px-5">
             {Object.entries(CLASSES).map(([id, c]) => (
-              <div key={id} className="flex gap-3">
+              <motion.div key={id} variants={slideIn} className="flex gap-3">
                 <span className="mt-[0.45rem] size-3 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden />
                 <p className="text-[1.05rem] leading-snug">
                   <span className="font-semibold">{c.label}.</span> <span className="text-muted-foreground">{c.note}</span>
                 </p>
-              </div>
+              </motion.div>
             ))}
           </CardContent>
-        </Card>
-        <Card className="py-5">
+        </MotionCard>
+        <MotionCard variants={rise} className="py-5">
           <CardHeader className="px-5">
             <CardTitle className="text-[1.2rem]">Entrenamiento</CardTitle>
           </CardHeader>
@@ -127,16 +136,16 @@ export function ModelPanel() {
               ))}
             </dl>
           </CardContent>
-        </Card>
-      </div>
+        </MotionCard>
+      </motion.div>
 
-      <div>
+      <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true, amount: 0.1 }} transition={soft}>
         <h3 className="text-[1.2rem] font-semibold">Gráficas del entrenamiento</h3>
         <p className="text-[0.95rem] text-muted-foreground">Haz clic en una para verla en pantalla completa y hacer zoom.</p>
         <div className="mt-4">
           <PlotGallery plots={info.plots} titles={PLOT_TITLES} />
         </div>
-      </div>
+      </motion.div>
     </div>
   )
 }

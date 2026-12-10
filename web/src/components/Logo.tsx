@@ -9,15 +9,17 @@ import type { SVGProps } from 'react'
 /** Símbolo solo. */
 export function LogoMark({ className = '', ...props }: SVGProps<SVGSVGElement>) {
   return (
-    <svg viewBox="0 0 64 64" aria-hidden className={className} {...props}>
+    <svg viewBox="0 0 64 64" aria-hidden className={`logo-mark ${className}`} {...props}>
       <rect width="64" height="64" rx="15" fill="#2f5d3a" />
       <g transform="rotate(-35 32 32)" fill="#dcebc9">
         <path className="logo-lid-top" d="M2.5 30.2C11 11 44 6.5 61.5 30.2L46.8 30.2C45.6 22.6 39.4 17.4 32 17.4C24.6 17.4 18.4 22.6 17.2 30.2Z" />
         <path className="logo-lid-bottom" d="M2.5 33.8C11 53 44 57.5 61.5 33.8L46.8 33.8C45.6 41.4 39.4 46.6 32 46.600C24.6 46.6 18.4 41.4 17.2 33.8Z" />
       </g>
-      <g className="logo-bean" transform="rotate(18 32 32)" fill="#f2b84b">
+      <g transform="rotate(18 32 32)" fill="#f2b84b">
+        <g className="logo-bean">
         <path d="M30.6 21.2C25.8 22 23 26.6 23 32C23 37.4 25.8 42 30.6 42.8C27 38.6 35 34.6 30.6 21.2Z" />
         <path d="M33.4 42.8C38.2 42 41 37.4 41 32C41 26.6 38.2 22 33.4 21.2C37.2 28.4 29.6 33.2 33.4 42.8Z" />
+      </g>
       </g>
     </svg>
   )

@@ -1,5 +1,9 @@
+import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { CircleCheck, ScanSearch, TriangleAlert } from 'lucide-react'
+import { motion } from 'motion/react'
+import { AnimatedNumber } from '@/components/Motion'
+import { bouncy, slideIn, stagger } from '@/lib/motion'
 import { Badge } from '@/components/ui/badge'
 import { Kbd } from '@/components/ui/kbd'
 import { Progress } from '@/components/ui/progress'
@@ -154,18 +158,30 @@ export function AnnotatedImage({
         boxes.map((b, i) => {
           const c = color(a.detections[i].class_id)
           return (
-            <g key={i} className={animate ? 'pin-in' : undefined} style={animate ? { animationDelay: `${i * 60}ms` } : undefined}>
+            <g key={i} className={animate ? 'pin-in' : undefined} style={animate ? { animationDelay: `${450 + i * 60}ms` } : undefined}>
               {/* Muchas zonas: sin contorno blanco, que con cientos de cajas tapa la hoja. */}
               {!dense && (
                 <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="white" strokeOpacity={0.9} strokeWidth={stroke * 2.6} rx={stroke * 1.5} />
               )}
-              <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={c} strokeWidth={stroke * 1.4} rx={stroke * 1.5} />
+              <rect
+                x={b.x}
+                y={b.y}
+                width={b.w}
+                height={b.h}
+                fill="none"
+                stroke={c}
+                strokeWidth={stroke * 1.4}
+                rx={stroke * 1.5}
+                pathLength={animate ? 1 : undefined}
+                className={animate ? 'box-draw' : undefined}
+                style={animate ? { animationDelay: `${450 + i * 60}ms` } : undefined}
+              />
             </g>
           )
         })}
       {labels.map((l, i) =>
         !l ? null : (
-        <g key={i} className="pin-in" style={{ animationDelay: `${i * 60 + 120}ms` }}>
+        <g key={i} className="pin-in" style={{ animationDelay: `${i * 60 + 620}ms` }}>
           <rect x={l.x} y={l.y} width={l.w} height={l.h} rx={font * 0.28} fill={color(a.detections[i].class_id)} stroke="white" strokeWidth={stroke * 0.8} />
           <text
             x={l.x + pad}
@@ -200,25 +216,41 @@ export function VerdictTitle({ a }: { a: Analysis }) {
   const clean = a.detections.length === 0
   const Icon = clean ? CircleCheck : TriangleAlert
   return (
-    <div
-      className="pin-in flex items-center gap-3 rounded-xl px-4 py-3"
+    <motion.div
+      initial={{ opacity: 0, scale: 0.92 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={bouncy}
+      className="flex items-center gap-3 overflow-hidden rounded-xl px-4 py-3"
       style={{ background: `color-mix(in oklch, ${v.color} 11%, transparent)`, color: v.color }}
     >
-      <Icon className="size-[2rem] shrink-0" strokeWidth={2.5} aria-hidden />
-      <div className="min-w-0">
+      <motion.span
+        className="shrink-0"
+        initial={{ scale: 0, rotate: clean ? -90 : 0 }}
+        animate={{ scale: 1, rotate: clean ? 0 : [0, -16, 14, -8, 0] }}
+        transition={{ ...bouncy, delay: 0.15, rotate: { duration: 0.6, delay: 0.25 } }}
+      >
+        <Icon className="size-[2rem]" strokeWidth={2.5} aria-hidden />
+      </motion.span>
+      <motion.div className="min-w-0" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ ...bouncy, delay: 0.1 }}>
         <p className="text-[2rem] leading-none font-bold tracking-tight">{v.text}</p>
         <p className="mt-1 text-[0.9rem] font-medium opacity-80">
           {clean
             ? 'No se ve daño en la hoja'
             : `${zonas(a.detections.length)} con daño marcada${a.detections.length === 1 ? '' : 's'} en la foto`}
         </p>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   )
 }
 
 export function Findings({ a }: { a: Analysis }) {
   const rows = byClass(a)
+  // Las barras arrancan vacías y se llenan al aparecer.
+  const [filled, setFilled] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setFilled(true), 350)
+    return () => clearTimeout(t)
+  }, [])
   if (rows.length === 0)
     return (
       <p className="text-[1.1rem] leading-snug text-muted-foreground">
@@ -231,9 +263,9 @@ export function Findings({ a }: { a: Analysis }) {
       {rows.map(({ cls, n, max }) => (
         <Progress
           key={cls}
-          value={Math.round(max * 100)}
+          value={filled ? Math.round(max * 100) : 0}
           aria-label={`${label(cls)}: confianza ${pct(max)}`}
-          className="gap-2 [&_[data-slot=progress-indicator]]:bg-(--c) [&_[data-slot=progress-track]]:h-2.5"
+          className="gap-2 [&_[data-slot=progress-indicator]]:bg-(--c) [&_[data-slot=progress-indicator]]:duration-900 [&_[data-slot=progress-indicator]]:ease-out [&_[data-slot=progress-track]]:h-2.5"
           style={{ '--c': color(cls) } as CSSProperties}
         >
           <span className="flex items-center gap-2.5 text-[1.15rem] font-semibold">
@@ -243,7 +275,9 @@ export function Findings({ a }: { a: Analysis }) {
               {zonas(n)}
             </Badge>
           </span>
-          <span className="ml-auto text-[1.15rem] font-semibold tabular-nums">{pct(max)}</span>
+          <span className="ml-auto text-[1.15rem] font-semibold tabular-nums">
+            <AnimatedNumber value={max} format={pct} />
+          </span>
         </Progress>
       ))}
     </div>
@@ -252,10 +286,12 @@ export function Findings({ a }: { a: Analysis }) {
 
 export function TimingLine({ a }: { a: Analysis }) {
   const t = a.timing_ms
+  // El total de la Pi incluye lo que la foto esperó en la fila: se cuenta aparte.
+  const queue = t.queue ?? 0
   return (
     <p className="text-[0.95rem] text-muted-foreground">
-      Tardó <span className="font-semibold text-foreground tabular-nums">{ms(t.total)}</span> en la Raspberry Pi, de los
-      cuales {ms(t.inference)} fueron de la red neuronal.
+      Tardó <span className="font-semibold text-foreground tabular-nums">{ms(t.total - queue)}</span> en la Raspberry Pi, de los
+      cuales {ms(t.inference)} fueron de la red neuronal.{queue >= 500 && ` Antes esperó ${ms(queue)} su turno.`}
     </p>
   )
 }
@@ -294,7 +330,9 @@ export function EmptyResult({ ready, source, touch }: { ready: boolean; source: 
     <div className="flex h-full flex-col gap-6">
       <div className="flex items-center gap-4">
         <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-          <ScanSearch className="size-6" aria-hidden />
+          <motion.span animate={{ rotate: [0, -10, 8, 0], scale: [1, 1.1, 1.1, 1] }} transition={{ duration: 0.8, repeat: Infinity, repeatDelay: 3.5 }}>
+            <ScanSearch className="size-6" aria-hidden />
+          </motion.span>
         </span>
         <div>
           <p className="text-[1.6rem] leading-tight font-semibold tracking-tight">
@@ -305,27 +343,27 @@ export function EmptyResult({ ready, source, touch }: { ready: boolean; source: 
           </p>
         </div>
       </div>
-      <ol className="space-y-3 text-[1.05rem]">
+      <motion.ol className="space-y-3 text-[1.05rem]" variants={stagger} initial="hidden" animate="show">
         {steps.map((s, i) => (
-          <li key={i} className="flex items-start gap-3">
+          <motion.li key={i} variants={slideIn} className="flex items-start gap-3">
             <Badge className="mt-0.5 size-7 shrink-0 rounded-full p-0 text-[0.9rem]">{i + 1}</Badge>
             <span className="leading-snug">{s}</span>
-          </li>
+          </motion.li>
         ))}
-      </ol>
+      </motion.ol>
       <Separator />
       <div>
         <p className="text-[1rem] font-semibold">Qué detecta</p>
-        <ul className="mt-3 space-y-3">
+        <motion.ul className="mt-3 space-y-3" variants={stagger} initial="hidden" animate="show" transition={{ delayChildren: 0.3 }}>
           {Object.entries(CLASSES).map(([id, c]) => (
-            <li key={id} className="flex gap-3">
+            <motion.li key={id} variants={slideIn} className="flex gap-3">
               <span className="mt-[0.45rem] size-3 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden />
               <p className="text-[1rem] leading-snug">
                 <span className="font-semibold">{c.label}.</span> <span className="text-muted-foreground">{c.note}</span>
               </p>
-            </li>
+            </motion.li>
           ))}
-        </ul>
+        </motion.ul>
       </div>
     </div>
   )

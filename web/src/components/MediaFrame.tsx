@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Swap } from '@/components/Motion'
+import { bouncy } from '@/lib/motion'
 
 interface Props {
   /** Tamaño real del video. */
@@ -55,7 +58,15 @@ export function MediaFrame({ w, h, analyzing, guide, media, inGuide }: Props) {
           {inGuide}
           {/* Fuera del cuadro: atenuado. Dentro: exactamente lo que verá el modelo. */}
           <div className="absolute inset-0 shadow-[0_0_0_100vmax_rgb(9_9_11/0.6)]" />
-          <Corners active={analyzing} />
+          {/* Al analizar las esquinas laten hacia adentro, como una cámara enfocando. */}
+          <motion.div
+            className="absolute inset-0"
+            initial={{ opacity: 0, scale: 1.12 }}
+            animate={{ opacity: 1, scale: analyzing ? [1, 0.92, 1] : 1 }}
+            transition={analyzing ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' } : bouncy}
+          >
+            <Corners active={analyzing} />
+          </motion.div>
           {analyzing && (
             <div className="absolute inset-0 overflow-hidden">
               <div className="scanline absolute inset-x-0 top-0 h-full bg-gradient-to-b from-transparent via-[#a9d3b3]/30 to-transparent" />
@@ -63,6 +74,19 @@ export function MediaFrame({ w, h, analyzing, guide, media, inGuide }: Props) {
           )}
         </div>
       )}
+      {/* Destello de obturador al tomar la foto */}
+      <AnimatePresence>
+        {analyzing && (
+          <motion.div
+            key="flash"
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-white"
+            initial={{ opacity: 0.75 }}
+            animate={{ opacity: 0 }}
+            transition={{ duration: 0.45, ease: 'easeOut' }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }
@@ -80,10 +104,13 @@ function Corners({ active }: { active: boolean }) {
 }
 
 /** Texto sobre el video. */
-export function HintPill({ analyzing }: { analyzing: boolean }) {
+export function HintPill({ analyzing, waiting = false }: { analyzing: boolean; waiting?: boolean }) {
+  const text = waiting ? 'Esperando turno…' : analyzing ? 'Analizando la hoja…' : 'Pon la hoja dentro del cuadro'
   return (
-    <p className="pointer-events-none absolute bottom-[4%] left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3.5 py-1 text-[0.95rem] font-medium whitespace-nowrap text-white">
-      {analyzing ? 'Analizando la hoja…' : 'Pon la hoja dentro del cuadro'}
+    <p className="pointer-events-none absolute bottom-[4%] left-1/2 -translate-x-1/2 overflow-hidden rounded-full bg-black/70 px-3.5 py-1 text-[0.95rem] font-medium whitespace-nowrap text-white">
+      <Swap id={text} className="block">
+        {text}
+      </Swap>
     </p>
   )
 }
